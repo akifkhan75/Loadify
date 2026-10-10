@@ -1,68 +1,36 @@
-import Image from "next/image";
-import styles from "./page.module.css";
+import React from 'react';
 
-export default function Home() {
+export default function BusinessDashboard() {
   return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className={styles.intro}>
-          <h1>
-            To get started, edit the{" "}
-            <code className={styles.code}>page.tsx</code> file.
-          </h1>
-          <p>
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className={styles.secondary}
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+    <div className="min-h-screen bg-gray-50 p-8">
+      <header className="mb-8">
+        <h1 className="text-3xl font-bold text-gray-900">Loadify Business Portal</h1>
+        <p className="text-gray-500 mt-2">Manage your organization shipments, bulk imports, and dispatch queues.</p>
+      </header>
+
+      <main className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <section className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+          <h2 className="text-xl font-semibold mb-4">Bulk Import CSV</h2>
+          <div className="border-2 border-dashed border-gray-200 rounded-lg p-8 text-center">
+            <p className="text-gray-500 mb-4">Upload a CSV file containing shipment rows.</p>
+            <button className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition">
+              Select CSV File
+            </button>
+          </div>
+        </section>
+
+        <section className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+          <h2 className="text-xl font-semibold mb-4">Recurring Templates</h2>
+          <ul className="space-y-3">
+            <li className="p-3 bg-gray-50 rounded border border-gray-100 flex justify-between items-center">
+              <span>Weekly Delivery to Warehouse</span>
+              <span className="text-sm bg-green-100 text-green-800 px-2 py-1 rounded">Active</span>
+            </li>
+          </ul>
+          <button className="mt-4 text-blue-600 font-medium hover:underline">
+            + Create New Template
+          </button>
+        </section>
       </main>
     </div>
   );

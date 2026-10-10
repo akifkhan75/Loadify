@@ -91,6 +91,8 @@ model Account {
   reviewedVehicles VehicleDocument[] @relation("ReviewedVehicleDocs")
   notifications    Notification[]
   ledgerEntries    LedgerEntry[]
+  uploadedBatches  ShipmentImportBatch[]
+  createdTemplates RecurringTemplate[]
 }
 
 model UserProfile {
@@ -145,6 +147,7 @@ model Shipment {
   otpDelivery  String?
 
   payment      Payment?
+  importRow    ShipmentImportRow?
 }
 
 enum OfferStatus {
@@ -226,6 +229,8 @@ model Organization {
 
   members     OrganizationMembership[]
   vehicles    Vehicle[]
+  importBatches ShipmentImportBatch[]
+  recurringTemplates RecurringTemplate[]
 }
 
 model OrganizationMembership {
@@ -523,4 +528,55 @@ model WebhookEvent {
   payload         Json
   processed       Boolean  @default(false)
   createdAt       DateTime @default(now())
+}
+
+enum ImportStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+model ShipmentImportBatch {
+  id              String   @id @default(uuid())
+  orgId           String
+  organization    Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  uploadedBy      String
+  account         Account  @relation(fields: [uploadedBy], references: [id])
+  status          ImportStatus @default(PENDING)
+  totalRows       Int      @default(0)
+  successfulRows  Int      @default(0)
+  failedRows      Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  rows            ShipmentImportRow[]
+}
+
+model ShipmentImportRow {
+  id              String   @id @default(uuid())
+  batchId         String
+  batch           ShipmentImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  rowIndex        Int
+  rawData         Json
+  status          ImportStatus @default(PENDING)
+  errorMsg        String?
+  shipmentId      String?  @unique
+  shipment        Shipment? @relation(fields: [shipmentId], references: [id], onDelete: SetNull)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model RecurringTemplate {
+  id              String   @id @default(uuid())
+  orgId           String
+  organization    Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  createdById     String
+  account         Account  @relation(fields: [createdById], references: [id])
+  cronExpression  String
+  payloadTemplate Json     // Pick-up, drop-off, cargo details
+  isActive        Boolean  @default(true)
+  nextRunAt       DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 }
