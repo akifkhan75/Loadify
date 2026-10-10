@@ -90,6 +90,7 @@ model Account {
   vehicles         Vehicle[] @relation("VehicleOwner")
   reviewedVehicles VehicleDocument[] @relation("ReviewedVehicleDocs")
   notifications    Notification[]
+  ledgerEntries    LedgerEntry[]
 }
 
 model UserProfile {
@@ -142,6 +143,8 @@ model Shipment {
 
   otpPickup    String?
   otpDelivery  String?
+
+  payment      Payment?
 }
 
 enum OfferStatus {
@@ -448,4 +451,76 @@ model ProofOfDelivery {
   signatureUrl String?
   notes       String?
   timestamp   DateTime @default(now())
+}
+
+enum PaymentMethod {
+  CASH
+  ONLINE
+}
+
+enum PaymentStatus {
+  PENDING
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUNDED
+}
+
+model Payment {
+  id              String   @id @default(uuid())
+  shipmentId      String   @unique
+  shipment        Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  method          PaymentMethod
+  status          PaymentStatus @default(PENDING)
+  amount          Int      // minor units
+  currency        String   @default("PKR")
+  providerId      String?  // e.g. Sadapay or Stripe reference
+  clientSecret    String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  refunds         Refund[]
+  ledgerEntries   LedgerEntry[]
+}
+
+model Refund {
+  id              String   @id @default(uuid())
+  paymentId       String
+  payment         Payment  @relation(fields: [paymentId], references: [id])
+  amount          Int
+  reason          String?
+  providerId      String?
+  status          PaymentStatus @default(PENDING)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+enum LedgerEntryType {
+  CHARGE
+  COMMISSION
+  DRIVER_EARNING
+  PAYOUT
+  CASH_REMITTANCE
+}
+
+model LedgerEntry {
+  id              String   @id @default(uuid())
+  accountId       String?  // nullable if platform commission
+  account         Account? @relation(fields: [accountId], references: [id])
+  paymentId       String?
+  payment         Payment? @relation(fields: [paymentId], references: [id])
+  type            LedgerEntryType
+  amount          Int      // positive for credit, negative for debit
+  currency        String   @default("PKR")
+  description     String?
+  createdAt       DateTime @default(now())
+}
+
+model WebhookEvent {
+  id              String   @id // provider webhook id
+  provider        String
+  type            String
+  payload         Json
+  processed       Boolean  @default(false)
+  createdAt       DateTime @default(now())
 }
