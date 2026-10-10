@@ -20,6 +20,9 @@ let AuthService = class AuthService {
         this.jwtService = jwtService;
     }
     async register(dto) {
+        if (dto.role === 'ADMIN') {
+            throw new ConflictException('Cannot register as ADMIN');
+        }
         const existingUser = await this.prisma.account.findUnique({
             where: { mobile: dto.mobile },
         });

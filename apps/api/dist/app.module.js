@@ -15,11 +15,14 @@ import { ChatModule } from './chat/chat.module.js';
 import { DriverModule } from './driver/driver.module.js';
 import { OrganizationsModule } from './organizations/organizations.module.js';
 import { VerificationsModule } from './verifications/verifications.module.js';
+import { VehiclesModule } from './vehicles/vehicles.module.js';
+import { CargoModule } from './cargo/cargo.module.js';
+import { ServiceAreasModule } from './service-areas/service-areas.module.js';
 let AppModule = class AppModule {
 };
 AppModule = __decorate([
     Module({
-        imports: [AuthModule, PrismaModule, UsersModule, BookingsModule, ChatModule, DriverModule, OrganizationsModule, VerificationsModule],
+        imports: [AuthModule, PrismaModule, UsersModule, BookingsModule, ChatModule, DriverModule, OrganizationsModule, VerificationsModule, VehiclesModule, CargoModule, ServiceAreasModule],
         controllers: [AppController],
         providers: [AppService],
     })

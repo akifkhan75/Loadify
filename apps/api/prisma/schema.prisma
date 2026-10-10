@@ -39,6 +39,22 @@ enum DocumentType {
   NATIONAL_ID
   VEHICLE_REGISTRATION
   INSURANCE
+  FITNESS_CERTIFICATE
+  ROUTE_PERMIT
+}
+
+enum VehicleStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  MAINTENANCE
+}
+
+enum CargoType {
+  GENERAL
+  FRAGILE
+  HAZARDOUS
+  TEMPERATURE_CONTROLLED
 }
 
 enum OrgRole {
@@ -66,6 +82,9 @@ model Account {
   verificationDocs VerificationDocument[]
   reviewedDocs   VerificationDocument[] @relation("ReviewedDocuments")
   auditLogs      AuditLog[]
+
+  vehicles         Vehicle[] @relation("VehicleOwner")
+  reviewedVehicles VehicleDocument[] @relation("ReviewedVehicleDocs")
 }
 
 model UserProfile {
@@ -108,6 +127,7 @@ model RideRequest {
 
   offers       DriverOffer[]
   chat         Chat?
+  cargoProfile CargoProfile?
 }
 
 model DriverOffer {
@@ -163,6 +183,7 @@ model Organization {
   updatedAt   DateTime @updatedAt
 
   members     OrganizationMembership[]
+  vehicles    Vehicle[]
 }
 
 model OrganizationMembership {
@@ -203,4 +224,75 @@ model AuditLog {
   details    Json?
   ipAddress  String?
   createdAt  DateTime @default(now())
+}
+
+model VehicleCategory {
+  id                 String    @id @default(uuid())
+  name               String    @unique // e.g., 'Shehzore', 'Mazda 22ft'
+  minPayloadCapacity Float
+  maxPayloadCapacity Float
+  dimensionLength    Float?
+  dimensionWidth     Float?
+  dimensionHeight    Float?
+  isActive           Boolean   @default(true)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  vehicles           Vehicle[]
+}
+
+model Vehicle {
+  id               String          @id @default(uuid())
+  ownerId          String          // Can be individual Driver or an Organization
+  owner            Account         @relation("VehicleOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  organizationId   String?
+  organization     Organization?   @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  categoryId       String
+  category         VehicleCategory @relation(fields: [categoryId], references: [id])
+  
+  make             String
+  model            String
+  year             Int
+  licensePlate     String          @unique
+  status           VehicleStatus   @default(PENDING)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  documents        VehicleDocument[]
+}
+
+model VehicleDocument {
+  id              String             @id @default(uuid())
+  vehicleId       String
+  vehicle         Vehicle            @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  documentType    DocumentType
+  fileUrl         String
+  status          VerificationStatus @default(PENDING)
+  rejectionReason String?
+  expiresAt       DateTime?
+  uploadedAt      DateTime           @default(now())
+  reviewedAt      DateTime?
+  reviewedById    String?
+  reviewedBy      Account?           @relation("ReviewedVehicleDocs", fields: [reviewedById], references: [id])
+}
+
+model CargoProfile {
+  id            String      @id @default(uuid())
+  rideRequestId String      @unique
+  rideRequest   RideRequest @relation(fields: [rideRequestId], references: [id], onDelete: Cascade)
+  weight        Float
+  length        Float?
+  width         Float?
+  height        Float?
+  cargoType     CargoType   @default(GENERAL)
+  description   String?
+}
+
+model ServiceArea {
+  id          String   @id @default(uuid())
+  name        String   @unique // e.g., 'Lahore', 'Karachi'
+  polygon     Json?    // GeoJSON representation of boundaries
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }
