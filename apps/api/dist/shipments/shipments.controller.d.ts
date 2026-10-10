@@ -16,6 +16,8 @@ export declare class ShipmentsController {
         dropoffLng: number | null;
         status: import("@prisma/client").$Enums.ShipmentStatus;
         driverId: string | null;
+        otpPickup: string | null;
+        otpDelivery: string | null;
     }>;
     requestQuote(user: any, id: string): Promise<{
         id: string;
@@ -50,6 +52,8 @@ export declare class ShipmentsController {
         dropoffLng: number | null;
         status: import("@prisma/client").$Enums.ShipmentStatus;
         driverId: string | null;
+        otpPickup: string | null;
+        otpDelivery: string | null;
     }>;
     saveLocation(user: any, body: any): Promise<{
         id: string;

@@ -1,0 +1,83 @@
+import {
+  WebSocketGateway,
+  SubscribeMessage,
+  MessageBody,
+  ConnectedSocket,
+  WebSocketServer,
+  OnGatewayConnection,
+} from '@nestjs/websockets';
+import { Server, Socket } from 'socket.io';
+import { TrackingService } from './tracking.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import * as jwt from 'jsonwebtoken';
+
+@WebSocketGateway({
+  cors: {
+    origin: '*',
+  },
+})
+export class TrackingGateway implements OnGatewayConnection {
+  @WebSocketServer()
+  server!: Server;
+
+  constructor(
+    private readonly trackingService: TrackingService,
+    private readonly prisma: PrismaService
+  ) {}
+
+  async handleConnection(client: Socket) {
+    // For simplicity in this demo, we expect token in handshake query.
+    // In production, robust validation is required.
+    const token = client.handshake.auth?.token || client.handshake.headers?.authorization?.split(' ')[1];
+    if (!token) {
+      client.disconnect();
+      return;
+    }
+
+    try {
+      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'super_secret') as any;
+      client.data.user = decoded;
+    } catch (e) {
+      client.disconnect();
+    }
+  }
+
+  @SubscribeMessage('join_shipment')
+  async handleJoinRoom(
+    @MessageBody() data: { shipmentId: string },
+    @ConnectedSocket() client: Socket,
+  ) {
+    const user = client.data.user;
+    if (!user) return;
+
+    // Verify authorization
+    const shipment = await this.prisma.shipment.findUnique({
+      where: { id: data.shipmentId },
+      include: { user: true, driver: true }
+    });
+
+    if (!shipment) return;
+    if (shipment.user.accountId !== user.sub && shipment.driver?.accountId !== user.sub) {
+      return; // Unauthorized viewer
+    }
+
+    client.join(`shipment_${data.shipmentId}`);
+  }
+
+  @SubscribeMessage('location_update')
+  async handleLocationUpdate(
+    @MessageBody() data: { shipmentId: string; lat: number; lng: number; heading?: number; speed?: number },
+    @ConnectedSocket() client: Socket,
+  ) {
+    const user = client.data.user;
+    if (!user || user.role !== 'DRIVER') return;
+
+    // Save location event
+    const event = await this.trackingService.saveLocation(user.sub, data.shipmentId, data);
+
+    if (event) {
+      // Broadcast to users in the room
+      this.server.to(`shipment_${data.shipmentId}`).emit('location_changed', event);
+    }
+  }
+}

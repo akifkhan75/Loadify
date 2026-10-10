@@ -136,6 +136,12 @@ model Shipment {
   stops        ShipmentStop[]
   quote        PriceQuote?
   events       ShipmentEvent[]
+  locationEvents LocationEvent[]
+  proofOfPickup ProofOfPickup?
+  proofOfDelivery ProofOfDelivery?
+
+  otpPickup    String?
+  otpDelivery  String?
 }
 
 enum OfferStatus {
@@ -404,4 +410,42 @@ model Notification {
   status      OutboxStatus @default(PENDING)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+}
+
+model LocationEvent {
+  id          String   @id @default(uuid())
+  shipmentId  String
+  shipment    Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  driverId    String
+  lat         Float
+  lng         Float
+  heading     Float?
+  speed       Float?
+  accuracy    Float?
+  timestamp   DateTime @default(now())
+  
+  @@index([shipmentId, timestamp(sort: Desc)])
+}
+
+model ProofOfPickup {
+  id          String   @id @default(uuid())
+  shipmentId  String   @unique
+  shipment    Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  otpUsed     Boolean  @default(false)
+  otpProvided String?
+  photos      String[] // Array of URLs
+  notes       String?
+  timestamp   DateTime @default(now())
+}
+
+model ProofOfDelivery {
+  id          String   @id @default(uuid())
+  shipmentId  String   @unique
+  shipment    Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  otpUsed     Boolean  @default(false)
+  otpProvided String?
+  photos      String[]
+  signatureUrl String?
+  notes       String?
+  timestamp   DateTime @default(now())
 }

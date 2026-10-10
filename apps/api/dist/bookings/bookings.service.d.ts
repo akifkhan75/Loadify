@@ -18,6 +18,8 @@ export declare class BookingsService {
         dropoffLng: number | null;
         status: import("@prisma/client").$Enums.ShipmentStatus;
         driverId: string | null;
+        otpPickup: string | null;
+        otpDelivery: string | null;
     }>;
     getEvents(bookingId: string): Promise<{
         id: string;

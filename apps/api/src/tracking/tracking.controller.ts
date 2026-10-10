@@ -1,0 +1,33 @@
+import { Controller, Get, Post, Param, Body, UseGuards } from '@nestjs/common';
+import { TrackingService } from './tracking.service.js';
+import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
+import { CurrentUser } from '../common/decorators/current-user.decorator.js';
+
+@UseGuards(JwtAuthGuard)
+@Controller('v1/tracking')
+export class TrackingController {
+  constructor(private readonly trackingService: TrackingService) {}
+
+  @Get('shipment/:id/location')
+  async getLatestLocation(@CurrentUser() user: any, @Param('id') id: string) {
+    return this.trackingService.getLatestLocation(user.id, id);
+  }
+
+  @Post('shipment/:id/pod/pickup')
+  async submitProofOfPickup(
+    @CurrentUser() user: any,
+    @Param('id') id: string,
+    @Body() body: any
+  ) {
+    return this.trackingService.submitProofOfPickup(user.id, id, body);
+  }
+
+  @Post('shipment/:id/pod/delivery')
+  async submitProofOfDelivery(
+    @CurrentUser() user: any,
+    @Param('id') id: string,
+    @Body() body: any
+  ) {
+    return this.trackingService.submitProofOfDelivery(user.id, id, body);
+  }
+}

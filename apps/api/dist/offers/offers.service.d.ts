@@ -17,6 +17,8 @@ export declare class OffersService {
             dropoffLng: number | null;
             status: import("@prisma/client").$Enums.ShipmentStatus;
             driverId: string | null;
+            otpPickup: string | null;
+            otpDelivery: string | null;
         };
         versions: {
             id: string;
@@ -72,5 +74,7 @@ export declare class OffersService {
         dropoffLng: number | null;
         status: import("@prisma/client").$Enums.ShipmentStatus;
         driverId: string | null;
+        otpPickup: string | null;
+        otpDelivery: string | null;
     }>;
 }
