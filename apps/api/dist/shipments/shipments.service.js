@@ -85,13 +85,38 @@ let ShipmentsService = class ShipmentsService {
         if (!isQuoteValid) {
             throw new BadRequestException('Quote expired or not found. Please request a new quote.');
         }
-        return this.prisma.shipment.update({
+        const updatedShipment = await this.prisma.shipment.update({
             where: { id: shipmentId },
             data: {
                 updatedAt: new Date()
             },
             include: { quote: true }
         });
+        const drivers = await this.prisma.driverProfile.findMany({
+            where: { isOnline: true, verificationStatus: 'APPROVED' }
+        });
+        for (const driver of drivers) {
+            const vehicle = await this.prisma.vehicle.findFirst({ where: { ownerId: driver.accountId } });
+            if (vehicle) {
+                await this.prisma.offer.create({
+                    data: {
+                        shipmentId,
+                        driverId: driver.id,
+                        vehicleId: vehicle.id,
+                        status: 'PENDING',
+                        versions: {
+                            create: {
+                                amount: updatedShipment.quote.amount,
+                                currency: updatedShipment.quote.currency,
+                                proposedBy: 'USER',
+                                expiresAt: new Date(Date.now() + 15 * 60000)
+                            }
+                        }
+                    }
+                });
+            }
+        }
+        return updatedShipment;
     }
     async saveLocation(userId, data) {
         const userProfile = await this.prisma.userProfile.findUnique({ where: { accountId: userId } });

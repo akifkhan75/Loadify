@@ -1,35 +1,32 @@
 import { PrismaService } from '../prisma/prisma.service.js';
+import { ShipmentStatus, Role } from '@prisma/client';
 export declare class BookingsService {
     private prisma;
     constructor(prisma: PrismaService);
-    parseWithAI(prompt: string, language: string): Promise<{
-        pickupLocation: string;
-        dropoffLocation: string;
-        estimatedDistance: number;
-        suggestedVehicle: string;
-        serviceLevel: string;
-        isSchedule: boolean;
-    }>;
-    findDrivers(criteria: any): Promise<({
-        account: {
-            mobile: string;
-            password: string;
-            role: import("@prisma/client").$Enums.Role;
-            firstName: string | null;
-            lastName: string | null;
-            id: string;
-            createdAt: Date;
-            updatedAt: Date;
-        };
-    } & {
+    private getAllowedTransitions;
+    transition(bookingId: string, accountId: string, role: Role, newStatus: ShipmentStatus, reason?: string): Promise<{
         id: string;
-        accountId: string;
-        isOnline: boolean;
-        vehicleType: string | null;
-        verificationStatus: import("@prisma/client").$Enums.VerificationStatus;
-    })[]>;
-    confirmBooking(offer: any): Promise<{
-        bookingId: string;
-        driver: any;
+        createdAt: Date;
+        updatedAt: Date;
+        userId: string;
+        vehicleId: string | null;
+        serviceLevel: import("@prisma/client").$Enums.ServiceLevel;
+        pickupTime: Date | null;
+        pickupLat: number | null;
+        pickupLng: number | null;
+        dropoffLat: number | null;
+        dropoffLng: number | null;
+        status: import("@prisma/client").$Enums.ShipmentStatus;
+        driverId: string | null;
     }>;
+    getEvents(bookingId: string): Promise<{
+        id: string;
+        createdAt: Date;
+        status: import("@prisma/client").$Enums.ShipmentStatus;
+        shipmentId: string;
+        actorId: string;
+        actorRole: import("@prisma/client").$Enums.Role;
+        reason: string | null;
+        notes: string | null;
+    }[]>;
 }

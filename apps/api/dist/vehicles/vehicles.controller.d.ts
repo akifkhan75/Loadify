@@ -32,6 +32,7 @@ export declare class VehiclesController {
         documents: {
             id: string;
             expiresAt: Date | null;
+            vehicleId: string;
             status: import("@prisma/client").$Enums.VerificationStatus;
             documentType: import("@prisma/client").$Enums.DocumentType;
             fileUrl: string;
@@ -39,7 +40,6 @@ export declare class VehiclesController {
             uploadedAt: Date;
             reviewedAt: Date | null;
             reviewedById: string | null;
-            vehicleId: string;
         }[];
     } & {
         id: string;
@@ -61,6 +61,7 @@ export declare class VehiclesController {
     }): Promise<{
         id: string;
         expiresAt: Date | null;
+        vehicleId: string;
         status: import("@prisma/client").$Enums.VerificationStatus;
         documentType: import("@prisma/client").$Enums.DocumentType;
         fileUrl: string;
@@ -68,7 +69,6 @@ export declare class VehiclesController {
         uploadedAt: Date;
         reviewedAt: Date | null;
         reviewedById: string | null;
-        vehicleId: string;
     }>;
     approveVehicle(admin: any, id: string): Promise<{
         id: string;

@@ -22,9 +22,13 @@ enum ServiceLevel {
 enum ShipmentStatus {
   PENDING
   ACCEPTED
-  IN_PROGRESS
-  COMPLETED
+  DISPATCHED
+  ARRIVED
+  LOADING
+  IN_TRANSIT
+  DELIVERED
   CANCELLED
+  FAILED
 }
 
 enum VerificationStatus {
@@ -85,6 +89,7 @@ model Account {
 
   vehicles         Vehicle[] @relation("VehicleOwner")
   reviewedVehicles VehicleDocument[] @relation("ReviewedVehicleDocs")
+  notifications    Notification[]
 }
 
 model UserProfile {
@@ -130,6 +135,7 @@ model Shipment {
   cargoProfile CargoProfile?
   stops        ShipmentStop[]
   quote        PriceQuote?
+  events       ShipmentEvent[]
 }
 
 enum OfferStatus {
@@ -355,4 +361,47 @@ model SavedLocation {
   lng       Float
   address   String?
   createdAt DateTime @default(now())
+}
+
+model ShipmentEvent {
+  id          String   @id @default(uuid())
+  shipmentId  String
+  shipment    Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  status      ShipmentStatus
+  actorId     String
+  actorRole   Role
+  reason      String?
+  notes       String?
+  createdAt   DateTime @default(now())
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+model OutboxEvent {
+  id          String   @id @default(uuid())
+  type        String   // e.g. "SHIPMENT_TRANSITION", "NOTIFICATION_SEND"
+  payload     Json
+  status      OutboxStatus @default(PENDING)
+  error       String?
+  retryCount  Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  processedAt DateTime?
+}
+
+model Notification {
+  id          String   @id @default(uuid())
+  userId      String
+  user        Account  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  body        String
+  data        Json?
+  status      OutboxStatus @default(PENDING)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }

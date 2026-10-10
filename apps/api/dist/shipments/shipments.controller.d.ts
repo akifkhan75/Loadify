@@ -6,16 +6,16 @@ export declare class ShipmentsController {
         id: string;
         createdAt: Date;
         updatedAt: Date;
-        driverId: string | null;
-        status: import("@prisma/client").$Enums.ShipmentStatus;
-        vehicleId: string | null;
         userId: string;
+        vehicleId: string | null;
         serviceLevel: import("@prisma/client").$Enums.ServiceLevel;
         pickupTime: Date | null;
         pickupLat: number | null;
         pickupLng: number | null;
         dropoffLat: number | null;
         dropoffLng: number | null;
+        status: import("@prisma/client").$Enums.ShipmentStatus;
+        driverId: string | null;
     }>;
     requestQuote(user: any, id: string): Promise<{
         id: string;
@@ -40,16 +40,16 @@ export declare class ShipmentsController {
         id: string;
         createdAt: Date;
         updatedAt: Date;
-        driverId: string | null;
-        status: import("@prisma/client").$Enums.ShipmentStatus;
-        vehicleId: string | null;
         userId: string;
+        vehicleId: string | null;
         serviceLevel: import("@prisma/client").$Enums.ServiceLevel;
         pickupTime: Date | null;
         pickupLat: number | null;
         pickupLng: number | null;
         dropoffLat: number | null;
         dropoffLng: number | null;
+        status: import("@prisma/client").$Enums.ShipmentStatus;
+        driverId: string | null;
     }>;
     saveLocation(user: any, body: any): Promise<{
         id: string;
