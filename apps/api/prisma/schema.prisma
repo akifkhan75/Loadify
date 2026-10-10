@@ -97,6 +97,9 @@ model Account {
   supportCases     SupportCase[]
   reviewsGiven     Review[] @relation("ReviewsGiven")
   reviewsReceived  Review[] @relation("ReviewsReceived")
+
+  @@index([mobile])
+  @@index([email])
 }
 
 model UserProfile {
@@ -154,6 +157,10 @@ model Shipment {
   importRow    ShipmentImportRow?
   supportCases SupportCase[]
   review       Review?
+
+  @@index([userId])
+  @@index([driverId])
+  @@index([status])
 }
 
 enum OfferStatus {

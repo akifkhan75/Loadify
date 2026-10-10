@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
@@ -22,7 +23,10 @@ import { AiModule } from './ai/ai.module.js';
 import { SupportModule } from './support/support.module.js';
 
 @Module({
-  imports: [AuthModule, PrismaModule, UsersModule, BookingsModule, ChatModule, DriverModule, OrganizationsModule, VerificationsModule, VehiclesModule, CargoModule, ServiceAreasModule, ShipmentsModule, PricingModule, OffersModule, TrackingModule, PaymentsModule, BusinessModule, AiModule, SupportModule],
+  imports: [
+    ThrottlerModule.forRoot([{ ttl: 60000, limit: 100 }]),
+    AuthModule, PrismaModule, UsersModule, BookingsModule, ChatModule, DriverModule, OrganizationsModule, VerificationsModule, VehiclesModule, CargoModule, ServiceAreasModule, ShipmentsModule, PricingModule, OffersModule, TrackingModule, PaymentsModule, BusinessModule, AiModule, SupportModule
+  ],
   controllers: [AppController],
   providers: [AppService],
 })
