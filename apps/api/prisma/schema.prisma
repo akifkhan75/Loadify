@@ -93,6 +93,7 @@ model Account {
   ledgerEntries    LedgerEntry[]
   uploadedBatches  ShipmentImportBatch[]
   createdTemplates RecurringTemplate[]
+  aiRequests       AiRequest[]
 }
 
 model UserProfile {
@@ -579,4 +580,15 @@ model RecurringTemplate {
   nextRunAt       DateTime?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+}
+
+model AiRequest {
+  id              String   @id @default(uuid())
+  accountId       String
+  account         Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  rawPrompt       String
+  parsedResult    Json?
+  status          String   @default("PENDING") // PENDING, SUCCESS, FAILED
+  errorMsg        String?
+  createdAt       DateTime @default(now())
 }
