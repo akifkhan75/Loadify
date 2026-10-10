@@ -9,6 +9,7 @@ export declare class ServiceAreasController {
         name: string;
         isActive: boolean;
         polygon: import("@prisma/client/runtime/library").JsonValue | null;
+        countryId: string | null;
     }[]>;
     createServiceArea(body: {
         name: string;
@@ -20,5 +21,6 @@ export declare class ServiceAreasController {
         name: string;
         isActive: boolean;
         polygon: import("@prisma/client/runtime/library").JsonValue | null;
+        countryId: string | null;
     }>;
 }

@@ -99,7 +99,6 @@ model Account {
   reviewsReceived  Review[] @relation("ReviewsReceived")
 
   @@index([mobile])
-  @@index([email])
 }
 
 model UserProfile {
@@ -352,9 +351,29 @@ model ServiceArea {
   id          String   @id @default(uuid())
   name        String   @unique // e.g., 'Lahore', 'Karachi'
   polygon     Json?    // GeoJSON representation of boundaries
+  countryId   String?
+  country     CountryConfig? @relation(fields: [countryId], references: [id])
   isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+}
+
+model CountryConfig {
+  id              String   @id @default(uuid())
+  code            String   @unique // 'PK', 'AE'
+  name            String
+  currencyCode    String   @default("PKR")
+  currencySymbol  String   @default("Rs")
+  timezone        String   @default("Asia/Karachi")
+  locale          String   @default("en-PK")
+  distanceUnit    String   @default("km")
+  isActive        Boolean  @default(false)
+  supportEmail    String?
+  taxRatePercent  Float    @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  serviceAreas    ServiceArea[]
 }
 
 model ShipmentStop {

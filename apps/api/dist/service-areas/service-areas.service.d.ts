@@ -9,6 +9,7 @@ export declare class ServiceAreasService {
         name: string;
         isActive: boolean;
         polygon: import("@prisma/client/runtime/library").JsonValue | null;
+        countryId: string | null;
     }[]>;
     createServiceArea(name: string, polygon?: any): Promise<{
         id: string;
@@ -17,5 +18,6 @@ export declare class ServiceAreasService {
         name: string;
         isActive: boolean;
         polygon: import("@prisma/client/runtime/library").JsonValue | null;
+        countryId: string | null;
     }>;
 }

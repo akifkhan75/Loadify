@@ -21,11 +21,12 @@ import { PaymentsModule } from './payments/payments.module.js';
 import { BusinessModule } from './business/business.module.js';
 import { AiModule } from './ai/ai.module.js';
 import { SupportModule } from './support/support.module.js';
+import { CountriesModule } from './countries/countries.module.js';
 
 @Module({
   imports: [
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 100 }]),
-    AuthModule, PrismaModule, UsersModule, BookingsModule, ChatModule, DriverModule, OrganizationsModule, VerificationsModule, VehiclesModule, CargoModule, ServiceAreasModule, ShipmentsModule, PricingModule, OffersModule, TrackingModule, PaymentsModule, BusinessModule, AiModule, SupportModule
+    AuthModule, PrismaModule, UsersModule, BookingsModule, ChatModule, DriverModule, OrganizationsModule, VerificationsModule, VehiclesModule, CargoModule, ServiceAreasModule, ShipmentsModule, PricingModule, OffersModule, TrackingModule, PaymentsModule, BusinessModule, AiModule, SupportModule, CountriesModule
   ],
   controllers: [AppController],
   providers: [AppService],

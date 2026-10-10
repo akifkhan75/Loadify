@@ -44,7 +44,7 @@ let SupportService = class SupportService {
         }
         await this.prisma.auditLog.create({
             data: {
-                accountId,
+                actorId: accountId,
                 action: 'UPDATE_SUPPORT_CASE',
                 entityId: caseId,
                 entityType: 'SupportCase',
@@ -97,7 +97,7 @@ let SupportService = class SupportService {
         });
         await this.prisma.auditLog.create({
             data: {
-                accountId: adminId,
+                actorId: adminId,
                 action: 'MODERATE_REVIEW',
                 entityId: reviewId,
                 entityType: 'Review',
