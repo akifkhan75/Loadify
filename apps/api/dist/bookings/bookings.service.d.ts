@@ -26,6 +26,7 @@ export declare class BookingsService {
         accountId: string;
         isOnline: boolean;
         vehicleType: string | null;
+        verificationStatus: import("@prisma/client").$Enums.VerificationStatus;
     })[]>;
     confirmBooking(offer: any): Promise<{
         bookingId: string;

@@ -29,6 +29,7 @@ export declare class BookingsController {
         accountId: string;
         isOnline: boolean;
         vehicleType: string | null;
+        verificationStatus: import("@prisma/client").$Enums.VerificationStatus;
     })[]>;
     confirmBooking(body: {
         offer: any;

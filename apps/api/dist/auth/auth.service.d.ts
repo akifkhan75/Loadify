@@ -8,6 +8,7 @@ export declare class AuthService {
     constructor(prisma: PrismaService, jwtService: JwtService);
     register(dto: RegisterDto): Promise<{
         access_token: string;
+        refresh_token: string;
         user: {
             id: any;
             mobile: any;
@@ -18,6 +19,7 @@ export declare class AuthService {
     }>;
     login(dto: LoginDto): Promise<{
         access_token: string;
+        refresh_token: string;
         user: {
             id: any;
             mobile: any;
@@ -25,6 +27,10 @@ export declare class AuthService {
             firstName: any;
             lastName: any;
         };
+    }>;
+    logout(refreshToken: string): Promise<void>;
+    refreshToken(refreshToken: string): Promise<{
+        access_token: string;
     }>;
     private generateToken;
 }

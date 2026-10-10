@@ -27,6 +27,27 @@ enum RideStatus {
   CANCELLED
 }
 
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum DocumentType {
+  DRIVING_LICENSE
+  NATIONAL_ID
+  VEHICLE_REGISTRATION
+  INSURANCE
+}
+
+enum OrgRole {
+  OWNER
+  ADMIN
+  MEMBER
+  DISPATCHER
+}
+
 model Account {
   id        String   @id @default(uuid())
   mobile    String   @unique
@@ -40,6 +61,11 @@ model Account {
   userProfile   UserProfile?
   driverProfile DriverProfile?
   chatMessages  ChatMessage[]
+  sessions      Session[]
+  orgMemberships OrganizationMembership[]
+  verificationDocs VerificationDocument[]
+  reviewedDocs   VerificationDocument[] @relation("ReviewedDocuments")
+  auditLogs      AuditLog[]
 }
 
 model UserProfile {
@@ -56,6 +82,7 @@ model DriverProfile {
   account     Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   isOnline    Boolean  @default(false)
   vehicleType String?
+  verificationStatus VerificationStatus @default(PENDING)
   
   driverOffers DriverOffer[]
   acceptedRides RideRequest[]
@@ -113,4 +140,67 @@ model ChatMessage {
   sender    Account  @relation(fields: [senderId], references: [id], onDelete: Cascade)
   text      String
   createdAt DateTime @default(now())
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  accountId    String
+  account      Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  refreshToken String   @unique
+  expiresAt    DateTime
+  isRevoked    Boolean  @default(false)
+  deviceInfo   String?
+  ipAddress    String?
+  createdAt    DateTime @default(now())
+}
+
+model Organization {
+  id          String   @id @default(uuid())
+  name        String
+  taxId       String?
+  isVerified  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members     OrganizationMembership[]
+}
+
+model OrganizationMembership {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  accountId      String
+  account        Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  role           OrgRole      @default(MEMBER)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, accountId])
+}
+
+model VerificationDocument {
+  id              String             @id @default(uuid())
+  accountId       String?
+  account         Account?           @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  documentType    DocumentType
+  fileUrl         String
+  status          VerificationStatus @default(PENDING)
+  rejectionReason String?
+  expiresAt       DateTime?
+  uploadedAt      DateTime           @default(now())
+  reviewedAt      DateTime?
+  reviewedById    String?
+  reviewedBy      Account?           @relation("ReviewedDocuments", fields: [reviewedById], references: [id])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actor      Account? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action     String
+  entityId   String?
+  entityType String?
+  details    Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
 }

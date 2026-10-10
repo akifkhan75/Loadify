@@ -11,6 +11,7 @@ import { Injectable, UnauthorizedException, ConflictException } from '@nestjs/co
 import { PrismaService } from '../prisma/prisma.service.js';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
+import * as crypto from 'crypto';
 let AuthService = class AuthService {
     prisma;
     jwtService;
@@ -53,10 +54,41 @@ let AuthService = class AuthService {
             throw new UnauthorizedException('Invalid credentials');
         return this.generateToken(user);
     }
-    generateToken(user) {
-        const payload = { sub: user.id, mobile: user.mobile, role: user.role };
+    async logout(refreshToken) {
+        await this.prisma.session.update({
+            where: { refreshToken },
+            data: { isRevoked: true },
+        });
+    }
+    async refreshToken(refreshToken) {
+        const session = await this.prisma.session.findUnique({
+            where: { refreshToken },
+            include: { account: true },
+        });
+        if (!session || session.isRevoked || session.expiresAt < new Date()) {
+            throw new UnauthorizedException('Invalid or expired refresh token');
+        }
+        const payload = { sub: session.account.id, mobile: session.account.mobile, role: session.account.role };
         return {
             access_token: this.jwtService.sign(payload),
+        };
+    }
+    async generateToken(user) {
+        const payload = { sub: user.id, mobile: user.mobile, role: user.role };
+        const accessToken = this.jwtService.sign(payload);
+        const refreshToken = crypto.randomBytes(40).toString('hex');
+        const expiresAt = new Date();
+        expiresAt.setDate(expiresAt.getDate() + 7);
+        await this.prisma.session.create({
+            data: {
+                accountId: user.id,
+                refreshToken,
+                expiresAt,
+            },
+        });
+        return {
+            access_token: accessToken,
+            refresh_token: refreshToken,
             user: {
                 id: user.id,
                 mobile: user.mobile,

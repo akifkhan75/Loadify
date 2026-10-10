@@ -6,6 +6,7 @@ export declare class AuthController {
     constructor(authService: AuthService);
     register(dto: RegisterDto): Promise<{
         access_token: string;
+        refresh_token: string;
         user: {
             id: any;
             mobile: any;
@@ -16,6 +17,7 @@ export declare class AuthController {
     }>;
     login(dto: LoginDto): Promise<{
         access_token: string;
+        refresh_token: string;
         user: {
             id: any;
             mobile: any;
@@ -23,5 +25,11 @@ export declare class AuthController {
             firstName: any;
             lastName: any;
         };
+    }>;
+    logout(refreshToken: string): Promise<{
+        message: string;
+    }>;
+    refresh(refreshToken: string): Promise<{
+        access_token: string;
     }>;
 }

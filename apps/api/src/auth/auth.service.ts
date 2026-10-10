@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import * as argon2 from 'argon2';
+import * as crypto from 'crypto';
 
 @Injectable()
 export class AuthService {
@@ -51,10 +52,48 @@ export class AuthService {
     return this.generateToken(user);
   }
 
-  private generateToken(user: any) {
-    const payload = { sub: user.id, mobile: user.mobile, role: user.role };
+  async logout(refreshToken: string) {
+    await this.prisma.session.update({
+      where: { refreshToken },
+      data: { isRevoked: true },
+    });
+  }
+
+  async refreshToken(refreshToken: string) {
+    const session = await this.prisma.session.findUnique({
+      where: { refreshToken },
+      include: { account: true },
+    });
+
+    if (!session || session.isRevoked || session.expiresAt < new Date()) {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+
+    const payload = { sub: session.account.id, mobile: session.account.mobile, role: session.account.role };
     return {
       access_token: this.jwtService.sign(payload),
+    };
+  }
+
+  private async generateToken(user: any) {
+    const payload = { sub: user.id, mobile: user.mobile, role: user.role };
+    const accessToken = this.jwtService.sign(payload);
+    
+    const refreshToken = crypto.randomBytes(40).toString('hex');
+    const expiresAt = new Date();
+    expiresAt.setDate(expiresAt.getDate() + 7); // 7 days valid
+
+    await this.prisma.session.create({
+      data: {
+        accountId: user.id,
+        refreshToken,
+        expiresAt,
+      },
+    });
+
+    return {
+      access_token: accessToken,
+      refresh_token: refreshToken,
       user: {
         id: user.id,
         mobile: user.mobile,

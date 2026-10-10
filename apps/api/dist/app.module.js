@@ -13,11 +13,13 @@ import { UsersModule } from './users/users.module.js';
 import { BookingsModule } from './bookings/bookings.module.js';
 import { ChatModule } from './chat/chat.module.js';
 import { DriverModule } from './driver/driver.module.js';
+import { OrganizationsModule } from './organizations/organizations.module.js';
+import { VerificationsModule } from './verifications/verifications.module.js';
 let AppModule = class AppModule {
 };
 AppModule = __decorate([
     Module({
-        imports: [AuthModule, PrismaModule, UsersModule, BookingsModule, ChatModule, DriverModule],
+        imports: [AuthModule, PrismaModule, UsersModule, BookingsModule, ChatModule, DriverModule, OrganizationsModule, VerificationsModule],
         controllers: [AppController],
         providers: [AppService],
     })
