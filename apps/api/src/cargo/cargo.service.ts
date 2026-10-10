@@ -6,17 +6,17 @@ import { CargoType } from '@prisma/client';
 export class CargoService {
   constructor(private prisma: PrismaService) {}
 
-  async createCargoProfile(userId: string, rideRequestId: string, data: any) {
-    const ride = await this.prisma.rideRequest.findUnique({ 
-      where: { id: rideRequestId },
+  async createCargoProfile(userId: string, shipmentId: string, data: any) {
+    const shipment = await this.prisma.shipment.findUnique({ 
+      where: { id: shipmentId },
       include: { user: true }
     });
-    if (!ride) throw new NotFoundException('Ride request not found');
-    if (ride.user.accountId !== userId) throw new ForbiddenException('Not authorized to add cargo to this ride');
+    if (!shipment) throw new NotFoundException('Shipment not found');
+    if (shipment.user.accountId !== userId) throw new ForbiddenException('Not authorized to add cargo to this shipment');
 
     return this.prisma.cargoProfile.create({
       data: {
-        rideRequestId,
+        shipmentId,
         weight: data.weight,
         length: data.length,
         width: data.width,

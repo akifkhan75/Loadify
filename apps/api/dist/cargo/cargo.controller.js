@@ -19,17 +19,17 @@ let CargoController = class CargoController {
     constructor(cargoService) {
         this.cargoService = cargoService;
     }
-    async createCargoProfile(user, rideRequestId, body) {
-        return this.cargoService.createCargoProfile(user.id, rideRequestId, body);
+    async createCargoProfile(user, shipmentId, body) {
+        return this.cargoService.createCargoProfile(user.id, shipmentId, body);
     }
     async checkCompatibility(id, categoryId) {
         return this.cargoService.checkCompatibility(id, categoryId);
     }
 };
 __decorate([
-    Post(':rideRequestId'),
+    Post(':shipmentId'),
     __param(0, CurrentUser()),
-    __param(1, Param('rideRequestId')),
+    __param(1, Param('shipmentId')),
     __param(2, Body()),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", [Object, String, Object]),

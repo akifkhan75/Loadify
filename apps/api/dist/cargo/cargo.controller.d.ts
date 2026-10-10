@@ -2,10 +2,10 @@ import { CargoService } from './cargo.service.js';
 export declare class CargoController {
     private readonly cargoService;
     constructor(cargoService: CargoService);
-    createCargoProfile(user: any, rideRequestId: string, body: any): Promise<{
+    createCargoProfile(user: any, shipmentId: string, body: any): Promise<{
         id: string;
         length: number | null;
-        rideRequestId: string;
+        shipmentId: string;
         weight: number;
         width: number | null;
         height: number | null;

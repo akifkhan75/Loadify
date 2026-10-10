@@ -19,7 +19,7 @@ enum ServiceLevel {
   LUXURY
 }
 
-enum RideStatus {
+enum ShipmentStatus {
   PENDING
   ACCEPTED
   IN_PROGRESS
@@ -91,8 +91,8 @@ model UserProfile {
   id        String   @id @default(uuid())
   accountId String   @unique
   account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  
-  rideRequests RideRequest[]
+  shipments Shipment[]
+  savedLocations SavedLocation[]
 }
 
 model DriverProfile {
@@ -104,10 +104,10 @@ model DriverProfile {
   verificationStatus VerificationStatus @default(PENDING)
   
   driverOffers DriverOffer[]
-  acceptedRides RideRequest[]
+  acceptedShipments Shipment[]
 }
 
-model RideRequest {
+model Shipment {
   id           String       @id @default(uuid())
   userId       String
   user         UserProfile  @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -118,7 +118,7 @@ model RideRequest {
   pickupLng    Float?
   dropoffLat   Float?
   dropoffLng   Float?
-  status       RideStatus   @default(PENDING)
+  status       ShipmentStatus @default(PENDING)
   driverId     String?
   driver       DriverProfile? @relation(fields: [driverId], references: [id])
   
@@ -128,12 +128,14 @@ model RideRequest {
   offers       DriverOffer[]
   chat         Chat?
   cargoProfile CargoProfile?
+  stops        ShipmentStop[]
+  quote        PriceQuote?
 }
 
 model DriverOffer {
   id            String       @id @default(uuid())
-  rideRequestId String
-  rideRequest   RideRequest  @relation(fields: [rideRequestId], references: [id], onDelete: Cascade)
+  shipmentId    String
+  shipment      Shipment     @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
   driverId      String
   driver        DriverProfile @relation(fields: [driverId], references: [id], onDelete: Cascade)
   status        String       @default("PENDING") // PENDING, ACCEPTED, REJECTED
@@ -144,8 +146,8 @@ model DriverOffer {
 
 model Chat {
   id            String       @id @default(uuid())
-  rideRequestId String       @unique
-  rideRequest   RideRequest  @relation(fields: [rideRequestId], references: [id], onDelete: Cascade)
+  shipmentId    String       @unique
+  shipment      Shipment     @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
 
@@ -278,8 +280,8 @@ model VehicleDocument {
 
 model CargoProfile {
   id            String      @id @default(uuid())
-  rideRequestId String      @unique
-  rideRequest   RideRequest @relation(fields: [rideRequestId], references: [id], onDelete: Cascade)
+  shipmentId    String      @unique
+  shipment      Shipment    @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
   weight        Float
   length        Float?
   width         Float?
@@ -295,4 +297,37 @@ model ServiceArea {
   isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+}
+
+model ShipmentStop {
+  id         String   @id @default(uuid())
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  lat        Float
+  lng        Float
+  address    String?
+  orderIndex Int
+  contact    String?
+}
+
+model PriceQuote {
+  id            String   @id @default(uuid())
+  shipmentId    String   @unique
+  shipment      Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  amount        Int      // Minor units (e.g. cents/paisa)
+  currency      String   @default("PKR")
+  components    Json     // Base fare, distance, weight surcharge
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
+}
+
+model SavedLocation {
+  id        String   @id @default(uuid())
+  userId    String
+  user      UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String   // e.g., "Home", "Warehouse A"
+  lat       Float
+  lng       Float
+  address   String?
+  createdAt DateTime @default(now())
 }

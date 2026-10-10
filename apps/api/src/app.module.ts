@@ -12,9 +12,11 @@ import { VerificationsModule } from './verifications/verifications.module.js';
 import { VehiclesModule } from './vehicles/vehicles.module.js';
 import { CargoModule } from './cargo/cargo.module.js';
 import { ServiceAreasModule } from './service-areas/service-areas.module.js';
+import { ShipmentsModule } from './shipments/shipments.module.js';
+import { PricingModule } from './pricing/pricing.module.js';
 
 @Module({
-  imports: [AuthModule, PrismaModule, UsersModule, BookingsModule, ChatModule, DriverModule, OrganizationsModule, VerificationsModule, VehiclesModule, CargoModule, ServiceAreasModule],
+  imports: [AuthModule, PrismaModule, UsersModule, BookingsModule, ChatModule, DriverModule, OrganizationsModule, VerificationsModule, VehiclesModule, CargoModule, ServiceAreasModule, ShipmentsModule, PricingModule],
   controllers: [AppController],
   providers: [AppService],
 })

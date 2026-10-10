@@ -8,13 +8,13 @@ import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 export class CargoController {
   constructor(private readonly cargoService: CargoService) {}
 
-  @Post(':rideRequestId')
+  @Post(':shipmentId')
   async createCargoProfile(
     @CurrentUser() user: any,
-    @Param('rideRequestId') rideRequestId: string,
+    @Param('shipmentId') shipmentId: string,
     @Body() body: any,
   ) {
-    return this.cargoService.createCargoProfile(user.id, rideRequestId, body);
+    return this.cargoService.createCargoProfile(user.id, shipmentId, body);
   }
 
   @Get(':id/compatibility/:categoryId')

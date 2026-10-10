@@ -1,0 +1,5 @@
+spawn npx prisma migrate dev --name phase_05_shipments_pricing
+expect {
+  "*" { send "y\r" }
+}
+expect eof

@@ -2,10 +2,10 @@ import { PrismaService } from '../prisma/prisma.service.js';
 export declare class CargoService {
     private prisma;
     constructor(prisma: PrismaService);
-    createCargoProfile(userId: string, rideRequestId: string, data: any): Promise<{
+    createCargoProfile(userId: string, shipmentId: string, data: any): Promise<{
         id: string;
         length: number | null;
-        rideRequestId: string;
+        shipmentId: string;
         weight: number;
         width: number | null;
         height: number | null;

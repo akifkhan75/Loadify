@@ -8,7 +8,7 @@ export declare class DriverService {
             id: string;
             createdAt: Date;
             updatedAt: Date;
-            rideRequestId: string;
+            shipmentId: string;
             driverId: string;
             status: string;
         }[];

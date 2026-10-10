@@ -46,7 +46,7 @@ describe('Phase 04 Fleet & Cargo (e2e)', () => {
   describe('Vehicle & Cargo Compatibility', () => {
     let categoryId: string;
     let vehicleId: string;
-    let rideRequestId: string;
+    let shipmentId: string;
     let cargoId: string;
 
     beforeAll(async () => {
@@ -58,14 +58,14 @@ describe('Phase 04 Fleet & Cargo (e2e)', () => {
         where: { accountId: userId },
       });
 
-      // Seed a RideRequest for the driver
-      const ride = await prisma.rideRequest.create({
+      // Seed a Shipment for the driver
+      const shipment = await prisma.shipment.create({
         data: {
           userId: userProfile!.id, 
           status: 'PENDING',
         }
       });
-      rideRequestId = ride.id;
+      shipmentId = shipment.id;
     });
 
     it('Driver can register a vehicle in PENDING status', async () => {
@@ -85,9 +85,9 @@ describe('Phase 04 Fleet & Cargo (e2e)', () => {
       vehicleId = res.body.id;
     });
 
-    it('Driver can create a cargo profile for a ride', async () => {
+    it('Driver can create a cargo profile for a shipment', async () => {
       const res = await request(app.getHttpServer())
-        .post(`/v1/cargo/${rideRequestId}`)
+        .post(`/v1/cargo/${shipmentId}`)
         .set('Authorization', `Bearer ${userToken}`)
         .send({
           weight: 2000, // 2 tons, exceeds Shehzore's max capacity (1500)
