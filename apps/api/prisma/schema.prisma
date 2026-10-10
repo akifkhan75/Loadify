@@ -94,6 +94,9 @@ model Account {
   uploadedBatches  ShipmentImportBatch[]
   createdTemplates RecurringTemplate[]
   aiRequests       AiRequest[]
+  supportCases     SupportCase[]
+  reviewsGiven     Review[] @relation("ReviewsGiven")
+  reviewsReceived  Review[] @relation("ReviewsReceived")
 }
 
 model UserProfile {
@@ -149,6 +152,8 @@ model Shipment {
 
   payment      Payment?
   importRow    ShipmentImportRow?
+  supportCases SupportCase[]
+  review       Review?
 }
 
 enum OfferStatus {
@@ -590,5 +595,51 @@ model AiRequest {
   parsedResult    Json?
   status          String   @default("PENDING") // PENDING, SUCCESS, FAILED
   errorMsg        String?
+  createdAt       DateTime @default(now())
+}
+
+enum SupportCaseStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum SupportCaseType {
+  DISPUTE
+  LOST_CARGO
+  DAMAGED_CARGO
+  GENERAL
+}
+
+model SupportCase {
+  id              String   @id @default(uuid())
+  accountId       String
+  account         Account  @relation(fields: [accountId], references: [id])
+  shipmentId      String?
+  shipment        Shipment? @relation(fields: [shipmentId], references: [id])
+  type            SupportCaseType
+  status          SupportCaseStatus @default(OPEN)
+  subject         String
+  description     String
+  evidenceUrl     String?  // Reference to S3 or secure store
+  resolution      String?
+  resolvedAt      DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model Review {
+  id              String   @id @default(uuid())
+  shipmentId      String   @unique
+  shipment        Shipment @relation(fields: [shipmentId], references: [id])
+  reviewerId      String
+  reviewer        Account  @relation("ReviewsGiven", fields: [reviewerId], references: [id])
+  revieweeId      String
+  reviewee        Account  @relation("ReviewsReceived", fields: [revieweeId], references: [id])
+  rating          Int      // 1 to 5
+  comment         String?
+  isModerated     Boolean  @default(false)
+  moderationReason String?
   createdAt       DateTime @default(now())
 }

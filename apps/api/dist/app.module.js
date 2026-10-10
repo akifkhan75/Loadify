@@ -25,11 +25,12 @@ import { TrackingModule } from './tracking/tracking.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
 import { BusinessModule } from './business/business.module.js';
 import { AiModule } from './ai/ai.module.js';
+import { SupportModule } from './support/support.module.js';
 let AppModule = class AppModule {
 };
 AppModule = __decorate([
     Module({
-        imports: [AuthModule, PrismaModule, UsersModule, BookingsModule, ChatModule, DriverModule, OrganizationsModule, VerificationsModule, VehiclesModule, CargoModule, ServiceAreasModule, ShipmentsModule, PricingModule, OffersModule, TrackingModule, PaymentsModule, BusinessModule, AiModule],
+        imports: [AuthModule, PrismaModule, UsersModule, BookingsModule, ChatModule, DriverModule, OrganizationsModule, VerificationsModule, VehiclesModule, CargoModule, ServiceAreasModule, ShipmentsModule, PricingModule, OffersModule, TrackingModule, PaymentsModule, BusinessModule, AiModule, SupportModule],
         controllers: [AppController],
         providers: [AppService],
     })
