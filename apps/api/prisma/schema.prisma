@@ -103,7 +103,7 @@ model DriverProfile {
   vehicleType String?
   verificationStatus VerificationStatus @default(PENDING)
   
-  driverOffers DriverOffer[]
+  driverOffers Offer[]
   acceptedShipments Shipment[]
 }
 
@@ -125,23 +125,48 @@ model Shipment {
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
-  offers       DriverOffer[]
+  offers       Offer[]
   chat         Chat?
   cargoProfile CargoProfile?
   stops        ShipmentStop[]
   quote        PriceQuote?
 }
 
-model DriverOffer {
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  COUNTERED
+}
+
+model Offer {
   id            String       @id @default(uuid())
   shipmentId    String
   shipment      Shipment     @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
   driverId      String
   driver        DriverProfile @relation(fields: [driverId], references: [id], onDelete: Cascade)
-  status        String       @default("PENDING") // PENDING, ACCEPTED, REJECTED
+  vehicleId     String
+  status        OfferStatus  @default(PENDING)
+  
+  versions      OfferVersion[]
   
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
+}
+
+model OfferVersion {
+  id          String   @id @default(uuid())
+  offerId     String
+  offer       Offer    @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  amount      Int      // Minor units
+  currency    String   @default("PKR")
+  terms       String?
+  proposedBy  Role     // USER or DRIVER
+  expiresAt   DateTime
+  isAccepted  Boolean  @default(false)
+  
+  createdAt   DateTime @default(now())
 }
 
 model Chat {
