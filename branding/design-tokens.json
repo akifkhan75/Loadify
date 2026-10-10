@@ -1,0 +1,34 @@
+{
+  "brand": {
+    "name": "Loadify",
+    "tagline": "MOVE MORE. TOGETHER."
+  },
+  "color": {
+    "navy": "#08233F",
+    "midnight": "#06182B",
+    "blue": "#126DE5",
+    "blueBright": "#168BFF",
+    "blueDeep": "#0758D9",
+    "orange": "#FF8A16",
+    "orangeDeep": "#FF6A00",
+    "amber": "#FFB13B",
+    "white": "#FFFFFF",
+    "slate": "#29425C"
+  },
+  "typography": {
+    "family": "Inter, Manrope, system-ui, sans-serif",
+    "weights": {
+      "regular": 400,
+      "medium": 500,
+      "semibold": 600,
+      "bold": 700,
+      "extrabold": 800
+    }
+  },
+  "radius": {
+    "sm": 8,
+    "md": 12,
+    "lg": 18,
+    "xl": 28
+  }
+}

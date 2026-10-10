@@ -1,0 +1,24 @@
+
+> web@0.1.0 build /Users/akifkhan/Projects/Loadify/apps/web
+> next build
+
+▲ Next.js 16.4.0 (Turbopack)
+✓ Running next.config.ts took 102ms
+- Cache Components enabled
+- Partial Prefetching enabled
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 2.6s
+⚠ Minimum recommended TypeScript version is v5.1.0, older versions can potentially be incompatible with Next.js. Detected: 5.0.4
+  Finished TypeScript in 1335ms    ✓ Finished TypeScript in 1335ms 
+  Collecting page data using 5 workers in 385ms    ✓ Collecting page data using 5 workers in 385ms 
+✓ Generating static pages using 5 workers (4/4) in 325ms
+  Finalizing page optimization in 5ms    ✓ Finalizing page optimization in 5ms 
+
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+
+○  (Static)  prerendered as static content
+
