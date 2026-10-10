@@ -14,6 +14,10 @@ export class AuthService {
   ) {}
 
   async register(dto: RegisterDto) {
+    if (dto.role === 'ADMIN') {
+      throw new ConflictException('Cannot register as ADMIN');
+    }
+
     const existingUser = await this.prisma.account.findUnique({
       where: { mobile: dto.mobile },
     });
