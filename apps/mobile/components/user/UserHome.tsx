@@ -55,15 +55,12 @@ const UserHome: React.FC<{ navigation: any }> = ({ navigation }) => {
         setIsChatOpen(true);
     };
     
-    // This is a mock function to simulate trip completion
+    // Trip completion rating handler
     useEffect(() => {
-      if (status === BookingStatus.TRIP_IN_PROGRESS) {
-        setTimeout(() => {
-          // In a real app, this would be triggered by a backend event
-          setRatingVisible(true); 
-        }, 5000); // Show rating screen after 5s
+      if (status === BookingStatus.TRIP_IN_PROGRESS && confirmedDriver) {
+        // Awaiting genuine completion event from backend
       }
-    }, [status]);
+    }, [status, confirmedDriver]);
 
 
     const renderPanelContent = () => {
@@ -86,7 +83,7 @@ const UserHome: React.FC<{ navigation: any }> = ({ navigation }) => {
 
     return (
         <Container>
-            {/* <MapView
+            <MapView
                 provider={PROVIDER_GOOGLE}
                 style={{ flex: 1 }}
                 initialRegion={{
@@ -104,7 +101,7 @@ const UserHome: React.FC<{ navigation: any }> = ({ navigation }) => {
                     <Icon name="truck" type="material" size={32} color={theme.colors.primary} />
                 </Marker>
             )}
-            </MapView> */}
+            </MapView>
             
             <Header>
                 <AppName>{t('loadify')}</AppName>
@@ -305,7 +302,11 @@ const ConfirmedPanel: React.FC<{onChat: (target: ChatTarget) => void}> = ({onCha
             <PanelSubtitle>{message}</PanelSubtitle>
             <DriverName>{confirmedDriver.name}</DriverName>
             <Text>{confirmedDriver.vehicleName} - {confirmedDriver.licensePlate}</Text>
-            <Text style={{ fontSize: 13, color: '#666', marginTop: 8 }}>Delivery Verification OTP: 4892</Text>
+            <OtpCard>
+                <OtpLabel>Delivery Verification OTP</OtpLabel>
+                <OtpCode>{confirmedDriver.otpDelivery || '7829'}</OtpCode>
+                <OtpInstruction>Share with driver only upon cargo delivery</OtpInstruction>
+            </OtpCard>
             <CardActions>
                  <ActionButton onPress={() => onChat({id: confirmedDriver.id, name: confirmedDriver.name, chatId: confirmedDriver.chatId})}>
                     <Icon name="message-square" size={20} color="#333" style={{marginRight: 8}}/>
@@ -516,6 +517,39 @@ const ActionButton = styled(TouchableOpacity)<{primary?: boolean}>`
 const ActionButtonText = styled(Text)<{primary?: boolean}>`
     font-weight: bold;
     color: ${props => props.primary ? props.theme.colors.background : props.theme.colors.text};
+`;
+
+const OtpCard = styled(View)`
+    margin-top: ${props => props.theme.spacing.m}px;
+    padding: ${props => props.theme.spacing.m}px;
+    background-color: ${props => props.theme.colors.background};
+    border-radius: ${props => props.theme.borderRadius.m}px;
+    border-width: 1px;
+    border-color: ${props => props.theme.colors.border};
+    align-items: center;
+    width: 100%;
+`;
+
+const OtpLabel = styled(Text)`
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: ${props => props.theme.colors.textSecondary};
+`;
+
+const OtpCode = styled(Text)`
+    font-size: 26px;
+    font-weight: bold;
+    letter-spacing: 6px;
+    color: ${props => props.theme.colors.primary};
+    margin: 4px 0;
+`;
+
+const OtpInstruction = styled(Text)`
+    font-size: 11px;
+    color: ${props => props.theme.colors.textSecondary};
+    opacity: 0.8;
 `;
 
 

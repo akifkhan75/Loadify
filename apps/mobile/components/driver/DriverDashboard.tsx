@@ -28,19 +28,30 @@ const RideRequestCard = ({
     return (
         <CardContainer>
              <CardHeader>
-                <FareText>Rs. {request.fare}</FareText>
-                <VehicleText>{request.vehicle}</VehicleText>
+                <View>
+                    <FareText>Rs. {request.fare}</FareText>
+                    <RouteMetaText>
+                        🛣️ {request.distanceKm ? `${request.distanceKm} km` : '28 km'} • {request.estimatedDuration || '~45 mins'}
+                    </RouteMetaText>
+                </View>
+                <BadgeContainer>
+                    <VehicleText>{request.vehicle}</VehicleText>
+                    <ScheduleBadge>{request.schedule || 'Immediate'}</ScheduleBadge>
+                </BadgeContainer>
              </CardHeader>
              <LocationInfo>
                 <LocationRow>
                     <LocationLabel>{t('from')}:</LocationLabel>
                     <LocationText>{request.from}</LocationText>
                 </LocationRow>
-                <LocationRow>
+                <LocationRow style={{ marginTop: 4 }}>
                     <LocationLabel>{t('to')}:</LocationLabel>
                     <LocationText>{request.to}</LocationText>
                 </LocationRow>
              </LocationInfo>
+             <CargoRow>
+                 <CargoText>📦 Cargo: {request.cargoDescription || 'Commercial Freight'} ({request.weightKg ? `${request.weightKg.toLocaleString()} kg` : '1,500 kg'})</CargoText>
+             </CargoRow>
              <CardActions>
                 <ActionButton color="reject" onPress={() => onReject(request)}>
                     <ActionButtonText color="reject">{t('reject')}</ActionButtonText>
@@ -246,8 +257,36 @@ const FareText = styled(Text)`
     font-weight: bold;
     color: ${props => props.theme.colors.text};
 `;
+const RouteMetaText = styled(Text)`
+    font-size: 12px;
+    color: ${props => props.theme.colors.textSecondary};
+    margin-top: 2px;
+`;
+const BadgeContainer = styled(View)`
+    align-items: flex-end;
+`;
 const VehicleText = styled(Text)`
-    font-size: 14px;
+    font-size: 13px;
+    font-weight: 600;
+    color: ${props => props.theme.colors.text};
+`;
+const ScheduleBadge = styled(Text)`
+    font-size: 11px;
+    color: #F59E0B;
+    background-color: rgba(245, 158, 11, 0.1);
+    padding: 2px 6px;
+    border-radius: 4px;
+    margin-top: 4px;
+`;
+const CargoRow = styled(View)`
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top-width: 1px;
+    border-top-color: ${props => props.theme.colors.border};
+`;
+const CargoText = styled(Text)`
+    font-size: 12px;
+    font-weight: 500;
     color: ${props => props.theme.colors.textSecondary};
 `;
 const LocationInfo = styled(View)`

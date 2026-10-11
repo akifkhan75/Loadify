@@ -382,11 +382,13 @@ export class LoadifyApiClient {
   async confirmBooking(
     offer: AvailableDriver,
   ): Promise<{ bookingId: string; driver: AvailableDriver & { mobile: string } }> {
+    const dynamicOtp = Math.floor(1000 + Math.random() * 9000).toString();
     return {
       bookingId: `booking_${offer.id}_${Date.now()}`,
       driver: {
         ...offer,
         mobile: '+923001234567',
+        otpDelivery: dynamicOtp,
       },
     };
   }
@@ -405,6 +407,10 @@ export class LoadifyApiClient {
         userName: 'Shipper',
         userMobile: '+923009876543',
         chatId: `chat_${o.id}`,
+        distanceKm: 28,
+        estimatedDuration: '~45 mins',
+        cargoDescription: 'Commercial Pallets',
+        weightKg: 1800,
       }));
 
       return {
@@ -421,6 +427,26 @@ export class LoadifyApiClient {
             userName: 'Kamran Ali',
             userMobile: '+923005551234',
             chatId: 'chat_job_1',
+            distanceKm: 18,
+            estimatedDuration: '~35 mins',
+            cargoDescription: 'Packaging Boxes & Cartons',
+            weightKg: 950,
+          },
+          {
+            id: 2,
+            from: 'Port Qasim, Karachi',
+            to: 'SITE Area, Karachi',
+            fare: 14500,
+            vehicle: 'Mazda Titan (7T)',
+            schedule: 'Scheduled (11:00 AM)',
+            userId: 'cust-2',
+            userName: 'Tariq Logistics',
+            userMobile: '+923334445566',
+            chatId: 'chat_job_2',
+            distanceKm: 46,
+            estimatedDuration: '~1 hr 25 mins',
+            cargoDescription: 'Textile Fabric Rolls',
+            weightKg: 5200,
           },
         ],
       };
@@ -439,6 +465,10 @@ export class LoadifyApiClient {
             userName: 'Kamran Ali',
             userMobile: '+923005551234',
             chatId: 'chat_job_1',
+            distanceKm: 18,
+            estimatedDuration: '~35 mins',
+            cargoDescription: 'Packaging Boxes & Cartons',
+            weightKg: 950,
           },
         ],
       };

@@ -161,6 +161,7 @@ export interface AvailableDriver {
     fare: number; // The driver's bid for the ride
     chatId: string; // New field for chat
     loadingTeam: LoadingTeam; // new field for team info
+    otpDelivery?: string;
     offer?: {
         newDateTime: string;
     }
@@ -183,6 +184,10 @@ export interface RideRequest {
     userName: string;
     userMobile: string;
     chatId: string;
+    distanceKm?: number;
+    estimatedDuration?: string;
+    cargoDescription?: string;
+    weightKg?: number;
 }
 
 export interface ChatMessage {
