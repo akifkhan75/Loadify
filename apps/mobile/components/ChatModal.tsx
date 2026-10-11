@@ -82,8 +82,8 @@ const ChatModal: React.FC<ChatModalProps> = ({ isVisible, onClose, chatId, curre
                         ref={flatListRef}
                         data={messages}
                         inverted
-                        keyExtractor={item => item.id}
-                        renderItem={({ item }) => {
+                        keyExtractor={(item: any) => item.id}
+                        renderItem={({ item }: { item: any }) => {
                             const isSentByMe = item.senderId === currentUserId;
                             return (
                                 <MessageRow isSentByMe={isSentByMe}>

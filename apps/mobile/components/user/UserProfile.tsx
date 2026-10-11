@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { ScrollView, Switch, View, Text, TouchableOpacity } from 'react-native';
 import { User } from '../../types/types.ts';
 import { useI18n } from '../../hooks/useI18n.ts';

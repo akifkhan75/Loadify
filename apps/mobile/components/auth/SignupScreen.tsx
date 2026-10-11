@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, ActivityIndicator, Text, TouchableOpacity, ScrollView, TextInput } from 'react-native';
+import { View, ActivityIndicator, Text, TouchableOpacity, ScrollView, TextInput, Alert } from 'react-native';
 import { useI18n } from '../../hooks/useI18n.ts';
 import { Gender, AppView } from '../../types/types.ts';
 import { useAppDispatch, useAppSelector } from '../../store/hooks.ts';
@@ -21,24 +21,61 @@ const SignupScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     const [formData, setFormData] = useState({
         type: 'user',
         name: '',
-        gender: null as Gender | null,
         mobile: '',
-        country: '',
-        city: '',
-        address: '',
         password: '',
         licenseNumber: '',
         vehicleMake: '',
         vehicleModel: '',
-        vehicleColor: '',
         vehicleReg: '',
-        vehicleSize: '',
     });
     
-    const [errors, setErrors] = useState<Record<string, string>>({});
+    const [localError, setLocalError] = useState('');
     const isLoading = status === 'loading';
 
-    // ... validation and submit logic remains similar ...
+    useEffect(() => {
+        dispatch(clearAuthError());
+    }, [dispatch]);
+
+    useEffect(() => {
+        if (authError) {
+            setLocalError(authError);
+        }
+    }, [authError]);
+
+    const handleSubmit = () => {
+        setLocalError('');
+        const trimmedMobile = formData.mobile.trim();
+        const trimmedName = formData.name.trim();
+
+        if (!trimmedName) {
+            setLocalError('Please enter your full name.');
+            return;
+        }
+
+        if (!/^\+?\d{10,13}$/.test(trimmedMobile)) {
+            setLocalError(t('error_invalid_mobile'));
+            return;
+        }
+
+        if (formData.password.length < 6) {
+            setLocalError(t('error_password_length'));
+            return;
+        }
+
+        const nameParts = trimmedName.split(' ');
+        const firstName = nameParts[0] || 'User';
+        const lastName = nameParts.slice(1).join(' ') || '';
+
+        const payload: any = {
+            mobile: trimmedMobile,
+            password: formData.password,
+            role: formData.type === 'driver' ? 'DRIVER' : 'USER',
+            firstName,
+            lastName,
+        };
+
+        dispatch(signupUser(payload));
+    };
 
     const renderHeader = (titleKey: string) => (
         <Header>
@@ -67,29 +104,66 @@ const SignupScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         </>
     );
 
-    // Form rendering logic...
     const renderForm = (isDriver: boolean) => (
       <>
         {renderHeader(isDriver ? 'driver_signup_title' : 'user_signup_title')}
         <FormScrollView>
             <FormSection>
                 <FormSectionTitle>{t('personal_info')}</FormSectionTitle>
-                <StyledInput placeholder={t('full_name')} onChangeText={val => setFormData({...formData, name: val})} />
-                {/* ... other inputs ... */}
+                <StyledInput
+                    placeholder={t('full_name')}
+                    value={formData.name}
+                    onChangeText={(val: string) => setFormData({...formData, name: val})}
+                    editable={!isLoading}
+                />
+                <StyledInput
+                    placeholder={t('mobileNumber')}
+                    value={formData.mobile}
+                    onChangeText={(val: string) => setFormData({...formData, mobile: val})}
+                    keyboardType="phone-pad"
+                    editable={!isLoading}
+                />
+                <StyledInput
+                    placeholder={t('passwordPlaceholder')}
+                    value={formData.password}
+                    onChangeText={(val: string) => setFormData({...formData, password: val})}
+                    secureTextEntry
+                    editable={!isLoading}
+                />
             </FormSection>
+
             {isDriver && (
                 <FormSection>
                     <FormSectionTitle>{t('vehicle_info_title')}</FormSectionTitle>
-                    <StyledInput placeholder={t('vehicle_make')} onChangeText={val => setFormData({...formData, vehicleMake: val})} />
-                    {/* ... other driver inputs ... */}
+                    <StyledInput
+                        placeholder="Vehicle Make (e.g. Suzuki)"
+                        value={formData.vehicleMake}
+                        onChangeText={(val: string) => setFormData({...formData, vehicleMake: val})}
+                        editable={!isLoading}
+                    />
+                    <StyledInput
+                        placeholder="Vehicle Model (e.g. Ravi 2022)"
+                        value={formData.vehicleModel}
+                        onChangeText={(val: string) => setFormData({...formData, vehicleModel: val})}
+                        editable={!isLoading}
+                    />
+                    <StyledInput
+                        placeholder="Registration Number (e.g. LEA-4921)"
+                        value={formData.vehicleReg}
+                        onChangeText={(val: string) => setFormData({...formData, vehicleReg: val})}
+                        editable={!isLoading}
+                    />
                 </FormSection>
             )}
-            <SubmitButton>
+
+            {localError ? <ErrorText>{localError}</ErrorText> : null}
+
+            <SubmitButton onPress={handleSubmit} disabled={isLoading}>
               {isLoading ? <ActivityIndicator color="white" /> : <SubmitButtonText>{t('createAccount')}</SubmitButtonText>}
             </SubmitButton>
         </FormScrollView>
       </>
-    )
+    );
 
     return (
         <Container>
@@ -180,6 +254,13 @@ const StyledInput = styled(TextInput).attrs(props => ({
     font-size: 16px;
     color: ${props => props.theme.colors.text};
     margin-bottom: 16px;
+`;
+
+const ErrorText = styled(Text)`
+    color: ${props => props.theme.colors.danger || '#E53E3E'};
+    font-size: 14px;
+    margin-bottom: 16px;
+    text-align: center;
 `;
 
 const SubmitButton = styled(TouchableOpacity)`

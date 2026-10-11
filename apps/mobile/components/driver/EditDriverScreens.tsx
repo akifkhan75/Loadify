@@ -62,19 +62,19 @@ export const EditVehicleScreen: React.FC<{ onBack: () => void }> = ({ onBack }) 
             <Card>
                 <InputGroup>
                     <InputLabel>{t('make')}</InputLabel>
-                    <StyledInput value={vehicle.make} onChangeText={(val) => handleChange('make', val)} />
+                    <StyledInput value={vehicle.make} onChangeText={(val: string) => handleChange('make', val)} />
                 </InputGroup>
                  <InputGroup>
                     <InputLabel>{t('model')}</InputLabel>
-                    <StyledInput value={vehicle.model} onChangeText={(val) => handleChange('model', val)} />
+                    <StyledInput value={vehicle.model} onChangeText={(val: string) => handleChange('model', val)} />
                 </InputGroup>
                 <InputGroup>
                     <InputLabel>{t('registration_number')}</InputLabel>
-                    <StyledInput value={vehicle.registrationNumber} onChangeText={(val) => handleChange('registrationNumber', val)} />
+                    <StyledInput value={vehicle.registrationNumber} onChangeText={(val: string) => handleChange('registrationNumber', val)} />
                 </InputGroup>
                 <InputGroup>
                     <InputLabel>{t('color')}</InputLabel>
-                    <StyledInput value={vehicle.color} onChangeText={(val) => handleChange('color', val)} />
+                    <StyledInput value={vehicle.color} onChangeText={(val: string) => handleChange('color', val)} />
                 </InputGroup>
             </Card>
             <SubmitButton onPress={handleSave} disabled={isLoading}>
@@ -134,7 +134,7 @@ export const EditWorkSettingsScreen: React.FC<{ onBack: () => void }> = ({ onBac
                         <InputLabel>{t('team_size')}</InputLabel>
                         <StyledInput 
                             value={String(loadingTeam.teamSize)} 
-                            onChangeText={(val) => setLoadingTeam({...loadingTeam, teamSize: parseInt(val, 10) || 1})}
+                            onChangeText={(val: string) => setLoadingTeam({...loadingTeam, teamSize: parseInt(val, 10) || 1})}
                             keyboardType="number-pad"
                         />
                     </InputGroup>

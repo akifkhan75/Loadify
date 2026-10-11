@@ -32,7 +32,7 @@ const initialState: BookingState = {
     searchStatus: 'idle',
 };
 
-export const fetchRideFromAI = createAsyncThunk('booking/fetchRideFromAI', async ({ prompt, language, userId }: { prompt: string; language: Language, userId: string }, { dispatch, rejectWithValue }) => {
+export const fetchRideFromAI = createAsyncThunk('booking/fetchRideFromAI', async ({ prompt, language }: { prompt: string; language: Language, userId?: string }, { dispatch, rejectWithValue }) => {
     try {
         const rideInfo = await parseRideRequestWithAI(prompt, language);
         if(rideInfo.vehicleType !== 'Unknown'){
@@ -103,7 +103,7 @@ const bookingSlice = createSlice({
                 state.searchStatus = 'loading';
                 state.error = null;
             })
-            .addCase(fetchRideFromAI.fulfilled, (state, action) => {
+            .addCase(fetchRideFromAI.fulfilled, () => {
                 // The search itself is triggered separately now, so we just wait here.
                 // The status remains SEARCHING until the searchForDrivers thunk completes.
             })
@@ -135,7 +135,7 @@ const bookingSlice = createSlice({
                 state.error = action.payload as string;
             })
             // Confirm Booking
-            .addCase(confirmRideBooking.pending, (state) => {
+            .addCase(confirmRideBooking.pending, () => {
                 // You can add a specific loading state for confirmation if needed
             })
             .addCase(confirmRideBooking.fulfilled, (state, action) => {

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Switch, ActivityIndicator, FlatList, Text, TouchableOpacity } from 'react-native';
+import { View, Switch, ActivityIndicator, FlatList, Text, TouchableOpacity, Modal, TextInput, Alert } from 'react-native';
 import { Driver, RideRequest } from '../../types/types.ts';
 import { useAppDispatch, useAppSelector } from '../../store/hooks.ts';
 import { fetchDashboard, respondToRequest, toggleOnlineStatus } from '../../store/slices/driverSlice.ts';
@@ -8,17 +8,27 @@ import { useI18n } from '../../hooks/useI18n.ts';
 import styled from 'styled-components/native';
 import { useTheme } from '../../hooks/useTheme.ts';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Icon from '../common/Icon.tsx';
 
 type ChatTarget = { id: string; name: string, chatId: string };
 
-const RideRequestCard = ({ request, onChat }: { request: RideRequest; onChat: (chatTarget: ChatTarget) => void; }) => {
-    // This would be a styled component similar to the web version, but with RN components
+const RideRequestCard = ({
+    request,
+    onChat,
+    onAccept,
+    onReject,
+    onCounter
+}: {
+    request: RideRequest;
+    onChat: (chatTarget: ChatTarget) => void;
+    onAccept: (request: RideRequest) => void;
+    onReject: (request: RideRequest) => void;
+    onCounter: (request: RideRequest) => void;
+}) => {
     const { t } = useI18n();
     return (
         <CardContainer>
              <CardHeader>
-                <FareText>₹{request.fare}</FareText>
+                <FareText>Rs. {request.fare}</FareText>
                 <VehicleText>{request.vehicle}</VehicleText>
              </CardHeader>
              <LocationInfo>
@@ -32,15 +42,18 @@ const RideRequestCard = ({ request, onChat }: { request: RideRequest; onChat: (c
                 </LocationRow>
              </LocationInfo>
              <CardActions>
-                <ActionButton color="reject" onPress={() => {}}>
+                <ActionButton color="reject" onPress={() => onReject(request)}>
                     <ActionButtonText color="reject">{t('reject')}</ActionButtonText>
                 </ActionButton>
-                 <ActionButton color="accept" onPress={() => {}}>
+                <ActionButton color="counter" onPress={() => onCounter(request)}>
+                    <ActionButtonText color="counter">{t('propose')}</ActionButtonText>
+                </ActionButton>
+                <ActionButton color="accept" onPress={() => onAccept(request)}>
                     <ActionButtonText color="accept">{t('accept')}</ActionButtonText>
                 </ActionButton>
              </CardActions>
         </CardContainer>
-    )
+    );
 };
 
 const DriverDashboard: React.FC = () => {
@@ -54,6 +67,8 @@ const DriverDashboard: React.FC = () => {
 
     const [isChatOpen, setIsChatOpen] = useState(false);
     const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
+    const [counterTarget, setCounterTarget] = useState<RideRequest | null>(null);
+    const [counterFare, setCounterFare] = useState('');
 
     useEffect(() => {
         if (driver?.id) {
@@ -63,11 +78,41 @@ const DriverDashboard: React.FC = () => {
     
     if (!driver) return null;
 
+    const handleAccept = (req: RideRequest) => {
+        dispatch(respondToRequest({ requestId: req.id, response: 'accepted' }));
+        Alert.alert(t('ride_accepted'), t('ride_added_to_bookings'));
+    };
+
+    const handleReject = (req: RideRequest) => {
+        dispatch(respondToRequest({ requestId: req.id, response: 'rejected' }));
+    };
+
+    const handleOpenCounter = (req: RideRequest) => {
+        setCounterTarget(req);
+        setCounterFare(req.fare.toString());
+    };
+
+    const handleSubmitCounter = () => {
+        if (!counterTarget) return;
+        const parsed = parseInt(counterFare, 10);
+        if (isNaN(parsed) || parsed <= 0) {
+            Alert.alert('Invalid Fare', 'Please enter a valid fare in PKR.');
+            return;
+        }
+        dispatch(respondToRequest({
+            requestId: counterTarget.id,
+            response: 'offer_sent',
+            newFare: parsed
+        }));
+        setCounterTarget(null);
+        Alert.alert(t('offer_sent'), `Counter offer of Rs. ${parsed} submitted.`);
+    };
+
     return (
         <Container edges={['top', 'bottom']}>
             <Header>
                 <View>
-                    <WelcomeText>{t('welcome_back', driver.name.split(' ')[0])}</WelcomeText>
+                    <WelcomeText>{t('welcome_back', driver.name ? driver.name.split(' ')[0] : 'Driver')}</WelcomeText>
                     <StatusText isOnline={isOnline}>{isOnline ? t('you_are_online') : t('you_are_offline')}</StatusText>
                 </View>
                 <Switch
@@ -80,7 +125,18 @@ const DriverDashboard: React.FC = () => {
             <FlatList
                 data={requests}
                 keyExtractor={(item) => item.id.toString()}
-                renderItem={({item}) => <RideRequestCard request={item} onChat={()=>{}} />}
+                renderItem={({item}) => (
+                    <RideRequestCard
+                        request={item}
+                        onChat={(target) => {
+                            setChatTarget(target);
+                            setIsChatOpen(true);
+                        }}
+                        onAccept={handleAccept}
+                        onReject={handleReject}
+                        onCounter={handleOpenCounter}
+                    />
+                )}
                 ListHeaderComponent={<ListHeaderText>{t('incoming_requests')}</ListHeaderText>}
                 ListEmptyComponent={
                     <EmptyContainer>
@@ -102,6 +158,32 @@ const DriverDashboard: React.FC = () => {
                     otherUserName={chatTarget.name}
                 />
             )}
+
+            {/* Counter-Offer Modal */}
+            <Modal visible={!!counterTarget} transparent animationType="fade">
+                <ModalOverlay>
+                    <ModalCard>
+                        <ModalTitle>{t('propose_new_time') || 'Counter Offer'}</ModalTitle>
+                        <Text style={{ color: '#666', marginBottom: 12 }}>
+                            Original fare: Rs. {counterTarget?.fare}
+                        </Text>
+                        <CounterInput
+                            value={counterFare}
+                            onChangeText={setCounterFare}
+                            keyboardType="numeric"
+                            placeholder="Your Proposed Fare (PKR)"
+                        />
+                        <ModalActions>
+                            <ModalButton onPress={() => setCounterTarget(null)}>
+                                <ModalButtonText>{t('cancel')}</ModalButtonText>
+                            </ModalButton>
+                            <ModalButton primary onPress={handleSubmitCounter}>
+                                <ModalButtonText primary>{t('send_offer')}</ModalButtonText>
+                            </ModalButton>
+                        </ModalActions>
+                    </ModalCard>
+                </ModalOverlay>
+            </Modal>
         </Container>
     );
 };
@@ -190,18 +272,64 @@ const CardActions = styled(View)`
     margin-top: 16px;
     justify-content: space-between;
 `;
-const ActionButton = styled(TouchableOpacity)<{color: 'accept' | 'reject'}>`
+const ActionButton = styled(TouchableOpacity)<{color: 'accept' | 'reject' | 'counter'}>`
     flex: 1;
     padding: 12px;
     border-radius: ${props => props.theme.borderRadius.m}px;
-    background-color: ${props => props.color === 'accept' ? props.theme.colors.primary : props.theme.colors.background};
+    background-color: ${props => 
+        props.color === 'accept' ? props.theme.colors.primary : 
+        props.color === 'counter' ? '#F59E0B' :
+        props.theme.colors.background};
     margin: 0 4px;
     align-items: center;
 `;
-const ActionButtonText = styled(Text)<{color: 'accept' | 'reject'}>`
+const ActionButtonText = styled(Text)<{color: 'accept' | 'reject' | 'counter'}>`
     font-weight: bold;
-    color: ${props => props.color === 'accept' ? props.theme.colors.card : props.theme.colors.text};
+    color: ${props => props.color === 'accept' || props.color === 'counter' ? '#FFFFFF' : props.theme.colors.text};
 `;
 
+const ModalOverlay = styled(View)`
+    flex: 1;
+    background-color: rgba(0, 0, 0, 0.5);
+    justify-content: center;
+    align-items: center;
+    padding: 24px;
+`;
+const ModalCard = styled(View)`
+    background-color: ${props => props.theme.colors.card};
+    border-radius: ${props => props.theme.borderRadius.l}px;
+    padding: 24px;
+    width: 100%;
+    elevation: 5;
+`;
+const ModalTitle = styled(Text)`
+    font-size: 20px;
+    font-weight: bold;
+    color: ${props => props.theme.colors.text};
+    margin-bottom: 8px;
+`;
+const CounterInput = styled(TextInput)`
+    border-width: 1px;
+    border-color: ${props => props.theme.colors.border};
+    border-radius: ${props => props.theme.borderRadius.m}px;
+    padding: 12px;
+    font-size: 18px;
+    color: ${props => props.theme.colors.text};
+    margin-bottom: 20px;
+`;
+const ModalActions = styled(View)`
+    flex-direction: row;
+    justify-content: flex-end;
+`;
+const ModalButton = styled(TouchableOpacity)<{primary?: boolean}>`
+    padding: 10px 16px;
+    border-radius: ${props => props.theme.borderRadius.s}px;
+    background-color: ${props => props.primary ? props.theme.colors.primary : 'transparent'};
+    margin-left: 8px;
+`;
+const ModalButtonText = styled(Text)<{primary?: boolean}>`
+    font-weight: 600;
+    color: ${props => props.primary ? '#FFFFFF' : props.theme.colors.textSecondary};
+`;
 
 export default DriverDashboard;

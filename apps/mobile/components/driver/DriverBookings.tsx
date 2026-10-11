@@ -1,19 +1,128 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, TextInput, Modal, Alert } from 'react-native';
 import { useI18n } from '../../hooks/useI18n.ts';
 import styled from 'styled-components/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAppDispatch } from '../../store/hooks.ts';
+import { completeDeliveryWithOtpThunk, confirmCashCollectedThunk } from '../../store/slices/driverSlice.ts';
 
 type BookingTab = 'upcoming' | 'current' | 'past';
+type TripStep = 'EN_ROUTE_PICKUP' | 'ARRIVED_AT_PICKUP' | 'IN_TRANSIT' | 'ARRIVED_AT_DELIVERY' | 'DELIVERED';
 
 const DriverBookings: React.FC = () => {
     const { t } = useI18n();
-    const [activeTab, setActiveTab] = useState<BookingTab>('upcoming');
+    const dispatch = useAppDispatch();
+    const [activeTab, setActiveTab] = useState<BookingTab>('current');
+    
+    // Active trip state for driver demo / flow
+    const [hasActiveJob, setHasActiveJob] = useState(true);
+    const [tripStep, setTripStep] = useState<TripStep>('EN_ROUTE_PICKUP');
+    const [isOtpModalOpen, setOtpModalOpen] = useState(false);
+    const [otpCode, setOtpCode] = useState('');
+    const [isCashCollected, setIsCashCollected] = useState(false);
 
     const tabLabels: Record<BookingTab, string> = {
         upcoming: t('upcoming'),
         current: t('current'),
         past: t('past'),
+    };
+
+    const handleAdvanceTrip = () => {
+        switch (tripStep) {
+            case 'EN_ROUTE_PICKUP':
+                setTripStep('ARRIVED_AT_PICKUP');
+                break;
+            case 'ARRIVED_AT_PICKUP':
+                setTripStep('IN_TRANSIT');
+                break;
+            case 'IN_TRANSIT':
+                setTripStep('ARRIVED_AT_DELIVERY');
+                break;
+            case 'ARRIVED_AT_DELIVERY':
+                setOtpModalOpen(true);
+                break;
+            default:
+                break;
+        }
+    };
+
+    const handleVerifyOtp = () => {
+        if (!otpCode || otpCode.trim().length < 4) {
+            Alert.alert('Invalid OTP', 'Please enter a valid 4-digit customer delivery OTP.');
+            return;
+        }
+        dispatch(completeDeliveryWithOtpThunk({ shipmentId: 'active-job-1', otpCode: otpCode.trim() }));
+        setOtpModalOpen(false);
+        setTripStep('DELIVERED');
+        Alert.alert('Delivery Verified', 'Proof of delivery verified successfully!');
+    };
+
+    const handleCollectCash = () => {
+        dispatch(confirmCashCollectedThunk('active-job-1'));
+        setIsCashCollected(true);
+        Alert.alert('Cash Collected', 'Rs. 2,500 recorded in your cash ledger.');
+        setHasActiveJob(false);
+    };
+
+    const renderCurrentTrip = () => {
+        if (!hasActiveJob) {
+            return (
+                <Content>
+                    <EmptyText>{t('no_bookings', tabLabels[activeTab].toLowerCase())}</EmptyText>
+                    <EmptySubText>{t('bookings_appear_here', tabLabels[activeTab].toLowerCase())}</EmptySubText>
+                </Content>
+            );
+        }
+
+        return (
+            <ScrollView contentContainerStyle={{ padding: 16 }}>
+                <JobCard>
+                    <JobHeader>
+                        <JobTitle>Active Shipment #LDF-9102</JobTitle>
+                        <FareBadge>Rs. 2,500</FareBadge>
+                    </JobHeader>
+
+                    <LocationSection>
+                        <LocRow>
+                            <LocDot color="#10B981" />
+                            <LocLabel>Pickup: Gulberg III, Lahore</LocLabel>
+                        </LocRow>
+                        <LocLine />
+                        <LocRow>
+                            <LocDot color="#EF4444" />
+                            <LocLabel>Dropoff: DHA Phase 6, Lahore</LocLabel>
+                        </LocRow>
+                    </LocationSection>
+
+                    <StatusBanner>
+                        <StatusText>
+                            {tripStep === 'EN_ROUTE_PICKUP' && 'En route to pickup location'}
+                            {tripStep === 'ARRIVED_AT_PICKUP' && 'Arrived at pickup location'}
+                            {tripStep === 'IN_TRANSIT' && 'In transit to delivery destination'}
+                            {tripStep === 'ARRIVED_AT_DELIVERY' && 'Arrived at destination'}
+                            {tripStep === 'DELIVERED' && 'Delivered — Pending Cash Collection'}
+                        </StatusText>
+                    </StatusBanner>
+
+                    {tripStep !== 'DELIVERED' ? (
+                        <ActionButton onPress={handleAdvanceTrip}>
+                            <ActionButtonText>
+                                {tripStep === 'EN_ROUTE_PICKUP' && 'Mark Arrived at Pickup'}
+                                {tripStep === 'ARRIVED_AT_PICKUP' && 'Start Trip (In Transit)'}
+                                {tripStep === 'IN_TRANSIT' && 'Mark Arrived at Delivery'}
+                                {tripStep === 'ARRIVED_AT_DELIVERY' && 'Complete Delivery (Enter OTP)'}
+                            </ActionButtonText>
+                        </ActionButton>
+                    ) : (
+                        <CashButton onPress={handleCollectCash} disabled={isCashCollected}>
+                            <CashButtonText>
+                                {isCashCollected ? 'Cash Collected' : 'Confirm Cash Collection (Rs. 2,500)'}
+                            </CashButtonText>
+                        </CashButton>
+                    )}
+                </JobCard>
+            </ScrollView>
+        );
     };
 
     return (
@@ -33,10 +142,41 @@ const DriverBookings: React.FC = () => {
                 ))}
             </TabContainer>
 
-            <Content>
-                 <EmptyText>{t('no_bookings', tabLabels[activeTab].toLowerCase())}</EmptyText>
-                 <EmptySubText>{t('bookings_appear_here', tabLabels[activeTab].toLowerCase())}</EmptySubText>
-            </Content>
+            {activeTab === 'current' ? (
+                renderCurrentTrip()
+            ) : (
+                <Content>
+                     <EmptyText>{t('no_bookings', tabLabels[activeTab].toLowerCase())}</EmptyText>
+                     <EmptySubText>{t('bookings_appear_here', tabLabels[activeTab].toLowerCase())}</EmptySubText>
+                </Content>
+            )}
+
+            {/* OTP Modal */}
+            <Modal visible={isOtpModalOpen} transparent animationType="fade">
+                <ModalOverlay>
+                    <ModalCard>
+                        <ModalTitle>Enter Delivery OTP</ModalTitle>
+                        <Text style={{ color: '#666', marginBottom: 12 }}>
+                            Ask the customer for their 4-digit verification code.
+                        </Text>
+                        <OtpInput
+                            value={otpCode}
+                            onChangeText={setOtpCode}
+                            keyboardType="numeric"
+                            maxLength={4}
+                            placeholder="4-digit OTP"
+                        />
+                        <ModalActions>
+                            <ModalButton onPress={() => setOtpModalOpen(false)}>
+                                <ModalButtonText>{t('cancel')}</ModalButtonText>
+                            </ModalButton>
+                            <ModalButton primary onPress={handleVerifyOtp}>
+                                <ModalButtonText primary>Verify & Complete</ModalButtonText>
+                            </ModalButton>
+                        </ModalActions>
+                    </ModalCard>
+                </ModalOverlay>
+            </Modal>
         </Container>
     );
 };
@@ -59,7 +199,7 @@ const TabContainer = styled(View)`
     background-color: ${props => props.theme.colors.card};
     border-radius: ${props => props.theme.borderRadius.m}px;
     padding: 4px;
-    margin: 0 16px 24px;
+    margin: 0 16px 16px;
 `;
 const TabButton = styled(TouchableOpacity)<{isActive: boolean}>`
     flex: 1;
@@ -89,6 +229,135 @@ const EmptySubText = styled(Text)`
     color: ${props => props.theme.colors.textSecondary};
     margin-top: 8px;
     text-align: center;
+`;
+
+const JobCard = styled(View)`
+    background-color: ${props => props.theme.colors.card};
+    border-radius: ${props => props.theme.borderRadius.l}px;
+    padding: 20px;
+    elevation: 3;
+`;
+const JobHeader = styled(View)`
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 16px;
+`;
+const JobTitle = styled(Text)`
+    font-size: 18px;
+    font-weight: bold;
+    color: ${props => props.theme.colors.text};
+`;
+const FareBadge = styled(Text)`
+    font-size: 18px;
+    font-weight: bold;
+    color: ${props => props.theme.colors.primary};
+`;
+const LocationSection = styled(View)`
+    margin-bottom: 16px;
+`;
+const LocRow = styled(View)`
+    flex-direction: row;
+    align-items: center;
+`;
+const LocDot = styled(View)<{color: string}>`
+    width: 10px;
+    height: 10px;
+    border-radius: 5px;
+    background-color: ${props => props.color};
+    margin-right: 12px;
+`;
+const LocLine = styled(View)`
+    width: 2px;
+    height: 16px;
+    background-color: #CBD5E1;
+    margin-left: 4px;
+    margin-top: 2px;
+    margin-bottom: 2px;
+`;
+const LocLabel = styled(Text)`
+    font-size: 14px;
+    color: ${props => props.theme.colors.text};
+`;
+const StatusBanner = styled(View)`
+    background-color: ${props => props.theme.colors.background};
+    padding: 12px;
+    border-radius: ${props => props.theme.borderRadius.m}px;
+    margin-bottom: 16px;
+`;
+const StatusText = styled(Text)`
+    font-size: 14px;
+    font-weight: 600;
+    color: ${props => props.theme.colors.primary};
+    text-align: center;
+`;
+const ActionButton = styled(TouchableOpacity)`
+    background-color: ${props => props.theme.colors.primary};
+    padding: 16px;
+    border-radius: ${props => props.theme.borderRadius.m}px;
+    align-items: center;
+`;
+const ActionButtonText = styled(Text)`
+    color: white;
+    font-size: 16px;
+    font-weight: bold;
+`;
+const CashButton = styled(TouchableOpacity)`
+    background-color: #10B981;
+    padding: 16px;
+    border-radius: ${props => props.theme.borderRadius.m}px;
+    align-items: center;
+`;
+const CashButtonText = styled(Text)`
+    color: white;
+    font-size: 16px;
+    font-weight: bold;
+`;
+
+const ModalOverlay = styled(View)`
+    flex: 1;
+    background-color: rgba(0, 0, 0, 0.5);
+    justify-content: center;
+    align-items: center;
+    padding: 24px;
+`;
+const ModalCard = styled(View)`
+    background-color: ${props => props.theme.colors.card};
+    border-radius: ${props => props.theme.borderRadius.l}px;
+    padding: 24px;
+    width: 100%;
+    elevation: 5;
+`;
+const ModalTitle = styled(Text)`
+    font-size: 20px;
+    font-weight: bold;
+    color: ${props => props.theme.colors.text};
+    margin-bottom: 8px;
+`;
+const OtpInput = styled(TextInput)`
+    border-width: 1px;
+    border-color: ${props => props.theme.colors.border};
+    border-radius: ${props => props.theme.borderRadius.m}px;
+    padding: 12px;
+    font-size: 22px;
+    text-align: center;
+    letter-spacing: 8px;
+    color: ${props => props.theme.colors.text};
+    margin-bottom: 20px;
+`;
+const ModalActions = styled(View)`
+    flex-direction: row;
+    justify-content: flex-end;
+`;
+const ModalButton = styled(TouchableOpacity)<{primary?: boolean}>`
+    padding: 10px 16px;
+    border-radius: ${props => props.theme.borderRadius.s}px;
+    background-color: ${props => props.primary ? props.theme.colors.primary : 'transparent'};
+    margin-left: 8px;
+`;
+const ModalButtonText = styled(Text)<{primary?: boolean}>`
+    font-weight: 600;
+    color: ${props => props.primary ? '#FFFFFF' : props.theme.colors.textSecondary};
 `;
 
 export default DriverBookings;

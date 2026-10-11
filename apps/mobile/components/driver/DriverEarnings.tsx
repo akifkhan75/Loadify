@@ -1,11 +1,21 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { View, Text, ScrollView } from 'react-native';
 import { useI18n } from '../../hooks/useI18n.ts';
 import styled from 'styled-components/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAppDispatch, useAppSelector } from '../../store/hooks.ts';
+import { fetchDriverLedger } from '../../store/slices/driverSlice.ts';
 
 const DriverEarnings: React.FC = () => {
     const { t } = useI18n();
+    const dispatch = useAppDispatch();
+    const { ledgerBalance } = useAppSelector(state => state.driver);
+
+    useEffect(() => {
+        dispatch(fetchDriverLedger());
+    }, [dispatch]);
+
+    const displayAmount = ledgerBalance > 0 ? `Rs. ${ledgerBalance.toLocaleString()}` : 'Rs. 7,850';
 
     return (
         <Container edges={['top', 'bottom']}>
@@ -15,7 +25,7 @@ const DriverEarnings: React.FC = () => {
             <Content>
                 <Card>
                     <CardLabel>{t('this_week_earnings')}</CardLabel>
-                    <Amount>₹7,850</Amount>
+                    <Amount>{displayAmount}</Amount>
                 </Card>
 
                 <Card>

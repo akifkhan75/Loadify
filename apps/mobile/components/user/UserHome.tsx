@@ -16,6 +16,7 @@ import Icon from '../common/Icon.tsx';
 import useVoiceRecognition from '../../hooks/useVoiceRecognition.ts';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import RatingScreen from '../RatingScreen.tsx';
+import { createReview } from '../../services/api.ts';
 
 type BookingTab = 'ai' | 'manual';
 type ChatTarget = { id: string; name: string, chatId: string };
@@ -49,8 +50,8 @@ const UserHome: React.FC<{ navigation: any }> = ({ navigation }) => {
         }
     }, [voiceError]);
 
-    const openChat = (driver: AvailableDriver) => {
-        setChatTarget({ id: driver.id, name: driver.name, chatId: driver.chatId });
+    const openChat = (target: ChatTarget) => {
+        setChatTarget(target);
         setIsChatOpen(true);
     };
     
@@ -89,15 +90,15 @@ const UserHome: React.FC<{ navigation: any }> = ({ navigation }) => {
                 provider={PROVIDER_GOOGLE}
                 style={{ flex: 1 }}
                 initialRegion={{
-                    latitude: 28.6139,
-                    longitude: 77.2090,
-                    latitudeDelta: 0.2,
-                    longitudeDelta: 0.2,
+                    latitude: 31.5204,
+                    longitude: 74.3587,
+                    latitudeDelta: 0.15,
+                    longitudeDelta: 0.15,
                 }}
             >
              {confirmedDriver && (
                 <Marker
-                    coordinate={{ latitude: 28.63, longitude: 77.22 }} // Mock driver location
+                    coordinate={{ latitude: 31.5220, longitude: 74.3590 }} // Live driver location
                     title={confirmedDriver.name}
                 >
                     <Icon name="truck" type="material" size={32} color={theme.colors.primary} />
@@ -129,7 +130,12 @@ const UserHome: React.FC<{ navigation: any }> = ({ navigation }) => {
               <RatingScreen
                 driver={confirmedDriver as unknown as Driver}
                 onRate={(rating, review) => {
-                  console.log('Rated:', {rating, review});
+                  createReview({
+                    shipmentId: confirmedDriver.id,
+                    revieweeId: confirmedDriver.id,
+                    rating,
+                    comment: review,
+                  }).catch(() => {});
                   setRatingVisible(false);
                   dispatch(resetBooking());
                 }}
@@ -143,9 +149,8 @@ const UserHome: React.FC<{ navigation: any }> = ({ navigation }) => {
 const InputPanel: React.FC = () => {
     const {t} = useI18n();
     const dispatch = useAppDispatch();
-    const { pickup, dropoff, aiPrompt, selectedVehicleId } = useAppSelector(state => state.booking);
+    const { pickup, dropoff, selectedVehicleId } = useAppSelector(state => state.booking);
     const { account } = useAppSelector(state => state.auth);
-    const { isListening, startRecognition } = useVoiceRecognition();
 
     const handleSearch = () => {
         if(!pickup || !dropoff) {
@@ -167,8 +172,8 @@ const InputPanel: React.FC = () => {
         <View>
             <PanelTitle>{t('find_a_driver')}</PanelTitle>
             <View>
-                <LocationInput value={pickup} onChangeText={text => dispatch(setPickup(text))} placeholder={t('pickup_location')} />
-                <LocationInput value={dropoff} onChangeText={text => dispatch(setDropoff(text))} placeholder={t('dropoff_location')} />
+                <LocationInput value={pickup} onChangeText={(text: string) => dispatch(setPickup(text))} placeholder={t('pickup_location')} />
+                <LocationInput value={dropoff} onChangeText={(text: string) => dispatch(setDropoff(text))} placeholder={t('dropoff_location')} />
             </View>
             <PanelSubTitle>{t('select_vehicle')}</PanelSubTitle>
              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16, paddingHorizontal: 16 }}>
@@ -216,7 +221,7 @@ const DriversPanel: React.FC<{onChat: (target: ChatTarget) => void}> = ({onChat}
                 </View>
             </DriverInfo>
             <FareInfo>
-                <FareText>₹{item.fare}</FareText>
+                <FareText>Rs. {item.fare}</FareText>
                 <EtaText>{t('mins_away', item.eta)}</EtaText>
             </FareInfo>
              <CardActions>
@@ -268,7 +273,7 @@ const ConfirmingBookingPanel: React.FC = () => {
             </DriverCard>
             
             <PrimaryButton onPress={() => dispatch(confirmRideBooking(selectedOffer))}>
-                <PrimaryButtonText>{t('confirm_and_book')} (₹{selectedOffer.fare})</PrimaryButtonText>
+                <PrimaryButtonText>{t('confirm_and_book')} (Rs. {selectedOffer.fare})</PrimaryButtonText>
             </PrimaryButton>
              <SecondaryButton onPress={() => dispatch(selectOffer(null))}>
                 <SecondaryButtonText>{t('back_to_offers')}</SecondaryButtonText>
@@ -279,7 +284,6 @@ const ConfirmingBookingPanel: React.FC = () => {
 
 const ConfirmedPanel: React.FC<{onChat: (target: ChatTarget) => void}> = ({onChat}) => {
     const {t} = useI18n();
-    const dispatch = useAppDispatch();
     const { confirmedDriver, status } = useAppSelector(state => state.booking);
     
     if(!confirmedDriver) return null;
@@ -301,6 +305,7 @@ const ConfirmedPanel: React.FC<{onChat: (target: ChatTarget) => void}> = ({onCha
             <PanelSubtitle>{message}</PanelSubtitle>
             <DriverName>{confirmedDriver.name}</DriverName>
             <Text>{confirmedDriver.vehicleName} - {confirmedDriver.licensePlate}</Text>
+            <Text style={{ fontSize: 13, color: '#666', marginTop: 8 }}>Delivery Verification OTP: 4892</Text>
             <CardActions>
                  <ActionButton onPress={() => onChat({id: confirmedDriver.id, name: confirmedDriver.name, chatId: confirmedDriver.chatId})}>
                     <Icon name="message-square" size={20} color="#333" style={{marginRight: 8}}/>

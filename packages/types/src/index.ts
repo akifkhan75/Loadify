@@ -191,3 +191,78 @@ export interface ChatMessage {
     text: string;
     timestamp: number;
 }
+
+export interface AuthUser {
+    id: string;
+    mobile: string;
+    role: 'USER' | 'DRIVER' | 'BUSINESS' | 'ADMIN';
+    firstName?: string;
+    lastName?: string;
+}
+
+export interface AuthResponse {
+    access_token: string;
+    refresh_token: string;
+    user: AuthUser;
+}
+
+export interface ApiQuote {
+    amount: number;
+    currency: string;
+    distanceKm: number;
+    estimatedMinutes: number;
+    breakdown?: Record<string, any>;
+}
+
+export interface ApiShipment {
+    id: string;
+    userId: string;
+    driverId?: string | null;
+    status: string;
+    pickupAddress: string;
+    dropoffAddress: string;
+    pickupLat: number;
+    pickupLng: number;
+    dropoffLat: number;
+    dropoffLng: number;
+    scheduledPickupTime?: string;
+    vehicleTypeId?: string;
+    estimatedFare?: number;
+    currency?: string;
+    distanceKm?: number;
+    cargo?: any;
+    offers?: ApiOffer[];
+    createdAt?: string;
+    updatedAt?: string;
+}
+
+export interface ApiOffer {
+    id: string;
+    shipmentId: string;
+    driverId: string;
+    amount: number;
+    currency: string;
+    status: 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'COUNTERED';
+    terms?: string;
+    driver?: {
+        id: string;
+        accountId: string;
+        account?: {
+            firstName?: string;
+            lastName?: string;
+            mobile?: string;
+        };
+    };
+    shipment?: ApiShipment;
+    createdAt?: string;
+}
+
+export interface ApiTrackingLocation {
+    id?: string;
+    shipmentId: string;
+    lat: number;
+    lng: number;
+    heading?: number;
+    speed?: number;
+    recordedAt?: string;
+}

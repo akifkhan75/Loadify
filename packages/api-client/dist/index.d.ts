@@ -1,12 +1,93 @@
-import { BookingSchedule, AvailableDriver, RideInfoFromAI, Language, ChatMessage, ServiceLevel, RideRequest } from '@loadify/types';
+import { BookingSchedule, AvailableDriver, RideInfoFromAI, Language, ChatMessage, ServiceLevel, RideRequest, AuthResponse, ApiShipment, ApiQuote, ApiOffer, ApiTrackingLocation } from '@loadify/types';
 export declare class LoadifyApiClient {
     private client;
+    private token;
     constructor(baseURL: string);
     setAuthToken(token: string): void;
+    getAuthToken(): string | null;
     clearAuthToken(): void;
-    login(mobile: string, password: string): Promise<any>;
-    register(details: any): Promise<any>;
-    parseRideRequestWithAI(prompt: string, language: Language): Promise<RideInfoFromAI>;
+    login(mobile: string, password: string): Promise<AuthResponse>;
+    register(details: {
+        mobile: string;
+        password: string;
+        role?: 'USER' | 'DRIVER' | 'BUSINESS';
+        firstName?: string;
+        lastName?: string;
+    }): Promise<AuthResponse>;
+    logout(refreshToken?: string): Promise<{
+        message: string;
+    }>;
+    refreshToken(refreshToken: string): Promise<{
+        access_token: string;
+    }>;
+    createShipment(payload: {
+        pickupAddress: string;
+        dropoffAddress: string;
+        pickupLat: number;
+        pickupLng: number;
+        dropoffLat: number;
+        dropoffLng: number;
+        scheduledPickupTime?: string;
+        vehicleTypeId?: string;
+        cargo?: any;
+    }): Promise<ApiShipment>;
+    requestQuote(shipmentId: string): Promise<ApiQuote>;
+    confirmShipment(shipmentId: string): Promise<ApiShipment>;
+    saveLocation(payload: {
+        address: string;
+        lat: number;
+        lng: number;
+        label?: string;
+    }): Promise<any>;
+    getDriverOffers(): Promise<ApiOffer[]>;
+    driverCounterOffer(offerId: string, amount: number, terms?: string): Promise<{
+        message: string;
+        counterOffer: any;
+    }>;
+    driverAcceptOffer(offerId: string): Promise<{
+        message: string;
+        offer: any;
+    }>;
+    userAcceptOffer(offerId: string): Promise<{
+        message: string;
+        booking: any;
+    }>;
+    transitionBooking(bookingId: string, status: string, reason?: string): Promise<{
+        message: string;
+        status: string;
+    }>;
+    getBookingEvents(bookingId: string): Promise<any[]>;
+    getLatestLocation(shipmentId: string): Promise<ApiTrackingLocation | null>;
+    submitProofOfPickup(shipmentId: string, payload: {
+        otpCode?: string;
+        notes?: string;
+    }): Promise<any>;
+    submitProofOfDelivery(shipmentId: string, payload: {
+        otpCode: string;
+        receiverName?: string;
+        signatureUrl?: string;
+    }): Promise<any>;
+    createPaymentIntent(shipmentId: string, method: 'CASH' | 'ONLINE' | 'WALLET', amount: number): Promise<any>;
+    collectCash(shipmentId: string): Promise<any>;
+    getLedgerBalance(): Promise<{
+        balance: number;
+    }>;
+    parseBookingPrompt(prompt: string): Promise<any>;
+    createCase(payload: {
+        shipmentId?: string;
+        type: 'DAMAGE' | 'DELAY' | 'PAYMENT' | 'OTHER';
+        subject: string;
+        description: string;
+        evidenceUrl?: string;
+    }): Promise<any>;
+    getCases(): Promise<any[]>;
+    createReview(payload: {
+        shipmentId: string;
+        revieweeId: string;
+        rating: number;
+        comment?: string;
+    }): Promise<any>;
+    parseRideRequestWithAI(prompt: string, language?: Language): Promise<RideInfoFromAI>;
     findDrivers(vehicleId: string, schedule: BookingSchedule, serviceLevel: ServiceLevel, userId: string): Promise<AvailableDriver[]>;
     confirmBooking(offer: AvailableDriver): Promise<{
         bookingId: string;

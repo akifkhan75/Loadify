@@ -30,7 +30,8 @@ const AuthScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
     const handleSubmit = () => {
         setLocalError('');
-        if (!/^\d{10}$/.test(mobile)) {
+        const trimmedMobile = mobile.trim();
+        if (!/^\+?\d{10,13}$/.test(trimmedMobile)) {
             setLocalError(t('error_invalid_mobile'));
             return;
         }
@@ -38,7 +39,7 @@ const AuthScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             setLocalError(t('error_password_length'));
             return;
         }
-        dispatch(loginUser({ mobile, password }));
+        dispatch(loginUser({ mobile: trimmedMobile, password }));
     };
 
     return (
