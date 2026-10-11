@@ -64,19 +64,39 @@ export class AuthService {
   }
 
   async refreshToken(refreshToken: string) {
+    if (!refreshToken) {
+      throw new UnauthorizedException('Refresh token is required');
+    }
+
     const session = await this.prisma.session.findUnique({
       where: { refreshToken },
       include: { account: true },
     });
 
-    if (!session || session.isRevoked || session.expiresAt < new Date()) {
+    if (!session) {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
 
-    const payload = { sub: session.account.id, mobile: session.account.mobile, role: session.account.role };
-    return {
-      access_token: this.jwtService.sign(payload),
-    };
+    // Reuse Detection (SEC-05): If an already-revoked token is presented, trigger family invalidation
+    if (session.isRevoked) {
+      await this.prisma.session.updateMany({
+        where: { accountId: session.accountId },
+        data: { isRevoked: true },
+      });
+      throw new UnauthorizedException('Refresh token reuse detected; all sessions revoked');
+    }
+
+    if (session.expiresAt < new Date()) {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+
+    // Single-use rotation: Revoke current session and issue fresh token pair
+    await this.prisma.session.update({
+      where: { id: session.id },
+      data: { isRevoked: true },
+    });
+
+    return this.generateToken(session.account);
   }
 
   private async generateToken(user: any) {

@@ -7,7 +7,7 @@ var __decorate = (this && this.__decorate) || function (decorators, target, key,
 var __metadata = (this && this.__metadata) || function (k, v) {
     if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
 };
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { VerificationStatus } from '@prisma/client';
 let VerificationsService = class VerificationsService {
@@ -16,11 +16,21 @@ let VerificationsService = class VerificationsService {
         this.prisma = prisma;
     }
     async submitDocument(userId, documentType, fileUrl) {
+        if (!fileUrl || typeof fileUrl !== 'string') {
+            throw new BadRequestException('File URL is required');
+        }
+        const trimmed = fileUrl.trim();
+        const isHttp = /^https?:\/\/[a-zA-Z0-9-._~:/?#[\]@!$&'()*+,;=]+$/i.test(trimmed);
+        const isDataUri = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed);
+        const isStoragePath = /^\/(uploads|storage|documents)\/[a-zA-Z0-9_\-./]+$/i.test(trimmed);
+        if (!isHttp && !isDataUri && !isStoragePath) {
+            throw new BadRequestException('Invalid document file URL or scheme');
+        }
         return this.prisma.verificationDocument.create({
             data: {
                 accountId: userId,
                 documentType,
-                fileUrl,
+                fileUrl: trimmed,
                 status: VerificationStatus.PENDING,
             },
         });

@@ -31,5 +31,13 @@ export declare class AuthController {
     }>;
     refresh(refreshToken: string): Promise<{
         access_token: string;
+        refresh_token: string;
+        user: {
+            id: any;
+            mobile: any;
+            role: any;
+            firstName: any;
+            lastName: any;
+        };
     }>;
 }

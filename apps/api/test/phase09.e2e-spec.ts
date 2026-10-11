@@ -197,7 +197,26 @@ describe('Phase 09 Payments (e2e)', () => {
         .send({ shipmentId: cashBookingId, method: 'CASH', amount: 300000 });
     });
 
-    it('records cash collection and deducts commission from driver ledger', async () => {
+    it('rejects premature cash collection before shipment is delivered (SEC-06)', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/payments/cash-collect')
+        .set('Authorization', `Bearer ${driverToken}`)
+        .send({ shipmentId: cashBookingId });
+      
+      expect(res.status).toBe(400);
+      expect(res.body.message).toContain('Cash payment can only be collected after shipment is delivered');
+    });
+
+    it('records cash collection upon delivery and deducts commission from driver ledger', async () => {
+      // Complete delivery lifecycle
+      const states = ['DISPATCHED', 'ARRIVED', 'LOADING', 'IN_TRANSIT', 'DELIVERED'];
+      for (const state of states) {
+        await request(app.getHttpServer())
+          .post(`/v1/bookings/${cashBookingId}/transition`)
+          .set('Authorization', `Bearer ${driverToken}`)
+          .send({ status: state });
+      }
+
       const res = await request(app.getHttpServer())
         .post('/v1/payments/cash-collect')
         .set('Authorization', `Bearer ${driverToken}`)

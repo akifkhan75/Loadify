@@ -55,7 +55,7 @@ describe('Phase 03 Identity & Orgs (e2e)', () => {
     });
   });
 
-  describe('Session Revocation', () => {
+  describe('Session Revocation & Token Rotation', () => {
     it('should revoke a session on logout', async () => {
       const mobile = uniqueMobile();
       // Register
@@ -82,6 +82,87 @@ describe('Phase 03 Identity & Orgs (e2e)', () => {
         .send({ refreshToken });
       
       expect(refreshRes.status).toBe(401);
+    });
+
+    it('rotates refresh token on /v1/auth/refresh and invalidates the previous token (SEC-05)', async () => {
+      const mobile = uniqueMobile();
+      const registerRes = await request(app.getHttpServer())
+        .post('/v1/auth/register')
+        .send({ mobile, password: 'password123', role: 'USER' });
+      
+      const token1 = registerRes.body.refresh_token;
+
+      const refreshRes = await request(app.getHttpServer())
+        .post('/v1/auth/refresh')
+        .send({ refreshToken: token1 });
+      
+      expect(refreshRes.status).toBe(200);
+      expect(refreshRes.body.access_token).toBeDefined();
+      expect(refreshRes.body.refresh_token).toBeDefined();
+      expect(refreshRes.body.refresh_token).not.toBe(token1);
+
+      // Verify token1 is now revoked in database
+      const oldSession = await prisma.session.findUnique({ where: { refreshToken: token1 } });
+      expect(oldSession?.isRevoked).toBe(true);
+    });
+
+    it('detects refresh token reuse and revokes all account sessions (SEC-05)', async () => {
+      const mobile = uniqueMobile();
+      const registerRes = await request(app.getHttpServer())
+        .post('/v1/auth/register')
+        .send({ mobile, password: 'password123', role: 'USER' });
+      
+      const token1 = registerRes.body.refresh_token;
+
+      // Legitimate rotation
+      const refreshRes1 = await request(app.getHttpServer())
+        .post('/v1/auth/refresh')
+        .send({ refreshToken: token1 });
+      const token2 = refreshRes1.body.refresh_token;
+
+      // Malicious replay of old token1
+      const replayRes = await request(app.getHttpServer())
+        .post('/v1/auth/refresh')
+        .send({ refreshToken: token1 });
+      
+      expect(replayRes.status).toBe(401);
+      expect(replayRes.body.message).toContain('reuse detected');
+
+      // Verify token2 is now also revoked due to breach mitigation
+      const activeSession = await prisma.session.findUnique({ where: { refreshToken: token2 } });
+      expect(activeSession?.isRevoked).toBe(true);
+    });
+  });
+
+  describe('Document Verification Security (SEC-07)', () => {
+    let userToken: string;
+
+    beforeAll(async () => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/auth/register')
+        .send({ mobile: uniqueMobile(), password: 'password123', role: 'DRIVER' });
+      userToken = res.body.access_token;
+    });
+
+    it('rejects invalid or dangerous document file URLs', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/verifications')
+        .set('Authorization', `Bearer ${userToken}`)
+        .send({ documentType: 'NATIONAL_ID', fileUrl: 'javascript:alert(1)' });
+      
+      expect(res.status).toBe(400);
+      expect(res.body.message).toContain('Invalid document file URL');
+    });
+
+    it('accepts legitimate HTTPS document file URLs', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/verifications')
+        .set('Authorization', `Bearer ${userToken}`)
+        .send({ documentType: 'NATIONAL_ID', fileUrl: 'https://storage.loadify.pk/documents/cnic_123.jpg' });
+      
+      expect(res.status).toBe(201);
+      expect(res.body.status).toBe('PENDING');
+      expect(res.body.fileUrl).toBe('https://storage.loadify.pk/documents/cnic_123.jpg');
     });
   });
 

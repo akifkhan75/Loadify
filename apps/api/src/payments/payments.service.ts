@@ -1,6 +1,6 @@
 import { Injectable, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { PaymentMethod, PaymentStatus, LedgerEntryType, OfferStatus } from '@prisma/client';
+import { PaymentMethod, PaymentStatus, LedgerEntryType, OfferStatus, ShipmentStatus } from '@prisma/client';
 import crypto from 'node:crypto';
 
 @Injectable()
@@ -200,6 +200,10 @@ export class PaymentsService {
 
     const shipment = await this.prisma.shipment.findUnique({ where: { id: shipmentId }, include: { driver: true } });
     if (!shipment || shipment.driver?.accountId !== driverAccountId) throw new BadRequestException('Unauthorized driver');
+
+    if (shipment.status !== ShipmentStatus.DELIVERED) {
+      throw new BadRequestException('Cash payment can only be collected after shipment is delivered');
+    }
 
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.payment.update({

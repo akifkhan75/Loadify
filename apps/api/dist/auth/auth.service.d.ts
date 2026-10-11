@@ -31,6 +31,14 @@ export declare class AuthService {
     logout(refreshToken: string): Promise<void>;
     refreshToken(refreshToken: string): Promise<{
         access_token: string;
+        refresh_token: string;
+        user: {
+            id: any;
+            mobile: any;
+            role: any;
+            firstName: any;
+            lastName: any;
+        };
     }>;
     private generateToken;
 }
