@@ -79,7 +79,22 @@ export class BookingsService {
     });
   }
 
-  async getEvents(bookingId: string) {
+  async getEvents(bookingId: string, accountId: string, role: Role) {
+    const booking = await this.prisma.shipment.findUnique({
+      where: { id: bookingId },
+      include: { user: true, driver: true }
+    });
+
+    if (!booking) throw new NotFoundException('Booking not found');
+
+    const isOwner = booking.user.accountId === accountId;
+    const isAssignedDriver = booking.driver?.accountId === accountId;
+    const isAdmin = role === Role.ADMIN;
+
+    if (!isOwner && !isAssignedDriver && !isAdmin) {
+      throw new ForbiddenException('Not authorized to view booking events');
+    }
+
     return this.prisma.shipmentEvent.findMany({
       where: { shipmentId: bookingId },
       orderBy: { createdAt: 'asc' }

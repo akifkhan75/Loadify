@@ -3,7 +3,9 @@ import { PaymentMethod } from '@prisma/client';
 export declare class PaymentsService {
     private prisma;
     constructor(prisma: PrismaService);
-    createPaymentIntent(shipmentId: string, method: PaymentMethod, amount: number): Promise<{
+    verifyWebhookSignature(payload: any, signature: string): boolean;
+    private safeCompare;
+    createPaymentIntent(userId: string, shipmentId: string, method: PaymentMethod, clientAmount?: number): Promise<{
         id: string;
         createdAt: Date;
         updatedAt: Date;

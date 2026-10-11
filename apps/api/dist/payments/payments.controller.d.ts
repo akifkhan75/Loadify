@@ -6,7 +6,7 @@ export declare class PaymentsController {
     createIntent(user: any, body: {
         shipmentId: string;
         method: PaymentMethod;
-        amount: number;
+        amount?: number;
     }): Promise<{
         id: string;
         createdAt: Date;
@@ -19,7 +19,7 @@ export declare class PaymentsController {
         providerId: string | null;
         clientSecret: string | null;
     }>;
-    handleWebhook(provider: string, signature: string, payload: any): Promise<{
+    handleWebhook(provider: string, stripeSig?: string, xSig?: string, payload?: any): Promise<{
         message: string;
         received?: undefined;
     } | {

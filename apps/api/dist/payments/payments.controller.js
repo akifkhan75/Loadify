@@ -10,7 +10,7 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 var __param = (this && this.__param) || function (paramIndex, decorator) {
     return function (target, key) { decorator(target, key, paramIndex); }
 };
-import { Controller, Post, Get, Param, Body, UseGuards, Headers } from '@nestjs/common';
+import { Controller, Post, Get, Param, Body, UseGuards, Headers, BadRequestException } from '@nestjs/common';
 import { PaymentsService } from './payments.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
@@ -20,10 +20,14 @@ let PaymentsController = class PaymentsController {
         this.paymentsService = paymentsService;
     }
     async createIntent(user, body) {
-        return this.paymentsService.createPaymentIntent(body.shipmentId, body.method, body.amount);
+        return this.paymentsService.createPaymentIntent(user.id, body.shipmentId, body.method, body.amount);
     }
-    async handleWebhook(provider, signature, payload) {
-        return this.paymentsService.handleWebhook(provider, payload, signature || 'test-sig');
+    async handleWebhook(provider, stripeSig, xSig, payload) {
+        const signature = stripeSig || xSig;
+        if (!signature) {
+            throw new BadRequestException('Missing signature');
+        }
+        return this.paymentsService.handleWebhook(provider, payload, signature);
     }
     async collectCash(user, body) {
         return this.paymentsService.recordCashCollection(body.shipmentId, user.id);
@@ -46,9 +50,10 @@ __decorate([
     Post('webhook/:provider'),
     __param(0, Param('provider')),
     __param(1, Headers('stripe-signature')),
-    __param(2, Body()),
+    __param(2, Headers('x-signature')),
+    __param(3, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, String, Object]),
+    __metadata("design:paramtypes", [String, String, String, Object]),
     __metadata("design:returntype", Promise)
 ], PaymentsController.prototype, "handleWebhook", null);
 __decorate([

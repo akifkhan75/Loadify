@@ -71,18 +71,22 @@ let OffersService = class OffersService {
             throw new ForbiddenException();
         }
         return this.prisma.$transaction(async (tx) => {
-            const shipment = await tx.shipment.findUnique({
-                where: { id: offer.shipmentId }
-            });
-            if (shipment?.status !== ShipmentStatus.PENDING || shipment?.driverId) {
-                throw new BadRequestException('Shipment is already assigned to another driver or not available');
-            }
-            const updatedShipment = await tx.shipment.update({
-                where: { id: offer.shipmentId },
+            const affected = await tx.shipment.updateMany({
+                where: {
+                    id: offer.shipmentId,
+                    status: ShipmentStatus.PENDING,
+                    driverId: null,
+                },
                 data: {
                     status: ShipmentStatus.ACCEPTED,
                     driverId: offer.driverId,
                 }
+            });
+            if (affected.count === 0) {
+                throw new BadRequestException('Shipment is already assigned to another driver or not available');
+            }
+            const updatedShipment = await tx.shipment.findUniqueOrThrow({
+                where: { id: offer.shipmentId }
             });
             await tx.offer.update({
                 where: { id: offerId },

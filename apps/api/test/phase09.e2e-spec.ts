@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
+import crypto from 'node:crypto';
 import { AppModule } from './../src/app.module.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
 
@@ -10,6 +11,7 @@ describe('Phase 09 Payments (e2e)', () => {
   let userToken: string;
   let driverToken: string;
   let bookingId: string;
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET || 'whsec_loadify_test_secret_pakistan_2026';
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -54,7 +56,11 @@ describe('Phase 09 Payments (e2e)', () => {
     await request(app.getHttpServer()).post(`/v1/shipments/${bookingId}/confirm`).set('Authorization', `Bearer ${userToken}`);
     const offersRes = await request(app.getHttpServer()).get('/v1/offers/driver').set('Authorization', `Bearer ${driverToken}`);
     const offerId = offersRes.body.find((o: any) => o.shipmentId === bookingId).id;
-    await request(app.getHttpServer()).post(`/v1/offers/${offerId}/driver-accept`).set('Authorization', `Bearer ${driverToken}`);
+    // Driver counters with agreed fare: 500,000 paisa (5,000 PKR)
+    await request(app.getHttpServer())
+      .post(`/v1/offers/${offerId}/driver-counter`)
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({ amount: 500000 });
     await request(app.getHttpServer()).post(`/v1/offers/${offerId}/user-accept`).set('Authorization', `Bearer ${userToken}`);
   });
 
@@ -63,19 +69,74 @@ describe('Phase 09 Payments (e2e)', () => {
     await app.close();
   });
 
-  describe('Online Payment Webhook', () => {
-    it('creates online payment intent', async () => {
+  describe('Online Payment Webhook & Security Hardening', () => {
+    it('rejects tampered fare on payment intent (SEC-01)', async () => {
       const res = await request(app.getHttpServer())
         .post('/v1/payments/intent')
         .set('Authorization', `Bearer ${userToken}`)
-        .send({ shipmentId: bookingId, method: 'ONLINE', amount: 500000 }); // 5000 PKR
+        .send({ shipmentId: bookingId, method: 'ONLINE', amount: 999999 }); // Tampered fare
+      
+      expect(res.status).toBe(400);
+      expect(res.body.message).toContain('Payment amount');
+    });
+
+    it('rejects unauthorized user from creating payment intent (SEC-01 IDOR)', async () => {
+      const otherRes = await request(app.getHttpServer())
+        .post('/v1/auth/register')
+        .send({ mobile: `O${Math.random().toString().slice(2, 10)}`, password: 'password123', role: 'USER' });
+
+      const res = await request(app.getHttpServer())
+        .post('/v1/payments/intent')
+        .set('Authorization', `Bearer ${otherRes.body.access_token}`)
+        .send({ shipmentId: bookingId, method: 'ONLINE', amount: 500000 });
+      
+      expect(res.status).toBe(403);
+    });
+
+    it('creates online payment intent with authoritative fare', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/payments/intent')
+        .set('Authorization', `Bearer ${userToken}`)
+        .send({ shipmentId: bookingId, method: 'ONLINE', amount: 500000 }); // Matches verified fare (5000 PKR)
       
       expect(res.status).toBe(201);
       expect(res.body.providerId).toBeDefined();
       expect(res.body.status).toBe('PENDING');
+      expect(res.body.amount).toBe(500000);
     });
 
-    it('processes webhook idempotently and updates ledger', async () => {
+    it('rejects webhook missing signature header (SEC-03)', async () => {
+      const payload = {
+        id: `evt_unsigned_${Date.now()}`,
+        type: 'payment_intent.succeeded',
+        data: { object: { id: 'pi_fake' } }
+      };
+
+      const res = await request(app.getHttpServer())
+        .post('/v1/payments/webhook/stripe')
+        .send(payload);
+      
+      expect(res.status).toBe(400);
+      expect(res.body.message).toContain('Missing signature');
+    });
+
+    it('rejects webhook with forged HMAC signature (SEC-03)', async () => {
+      const payload = {
+        id: `evt_forged_${Date.now()}`,
+        type: 'payment_intent.succeeded',
+        data: { object: { id: 'pi_fake' } }
+      };
+
+      const res = await request(app.getHttpServer())
+        .post('/v1/payments/webhook/stripe')
+        .set('stripe-signature', 'forged_hmac_signature_hex_value_12345')
+        .send(payload);
+      
+      expect(res.status).toBe(400);
+      expect(res.body.message).toContain('Invalid webhook signature');
+    });
+
+    it('processes webhook with valid HMAC signature idempotently and updates ledger', async () => {
       const payment = await prisma.payment.findUnique({ where: { shipmentId: bookingId } });
 
       const payload = {
@@ -84,17 +145,19 @@ describe('Phase 09 Payments (e2e)', () => {
         data: { object: { id: payment!.providerId } }
       };
 
-      // 1. Success
+      const validSig = crypto.createHmac('sha256', webhookSecret).update(JSON.stringify(payload)).digest('hex');
+
+      // 1. Success with valid HMAC signature
       const res1 = await request(app.getHttpServer())
         .post('/v1/payments/webhook/stripe')
-        .set('stripe-signature', 'valid-sig')
+        .set('stripe-signature', validSig)
         .send(payload);
       expect(res1.status).toBe(201);
 
       // 2. Idempotent hit
       const res2 = await request(app.getHttpServer())
         .post('/v1/payments/webhook/stripe')
-        .set('stripe-signature', 'valid-sig')
+        .set('stripe-signature', validSig)
         .send(payload);
       expect(res2.body.message).toBe('Already processed');
 
@@ -122,7 +185,10 @@ describe('Phase 09 Payments (e2e)', () => {
       await request(app.getHttpServer()).post(`/v1/shipments/${cashBookingId}/confirm`).set('Authorization', `Bearer ${userToken}`);
       const offersRes = await request(app.getHttpServer()).get('/v1/offers/driver').set('Authorization', `Bearer ${driverToken}`);
       const offerId = offersRes.body.find((o: any) => o.shipmentId === cashBookingId).id;
-      await request(app.getHttpServer()).post(`/v1/offers/${offerId}/driver-accept`).set('Authorization', `Bearer ${driverToken}`);
+      await request(app.getHttpServer())
+        .post(`/v1/offers/${offerId}/driver-counter`)
+        .set('Authorization', `Bearer ${driverToken}`)
+        .send({ amount: 300000 });
       await request(app.getHttpServer()).post(`/v1/offers/${offerId}/user-accept`).set('Authorization', `Bearer ${userToken}`);
 
       await request(app.getHttpServer())

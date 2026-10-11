@@ -21,7 +21,7 @@ export declare class BookingsService {
         otpPickup: string | null;
         otpDelivery: string | null;
     }>;
-    getEvents(bookingId: string): Promise<{
+    getEvents(bookingId: string, accountId: string, role: Role): Promise<{
         id: string;
         createdAt: Date;
         status: import("@prisma/client").$Enums.ShipmentStatus;

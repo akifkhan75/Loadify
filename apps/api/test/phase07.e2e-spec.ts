@@ -112,5 +112,27 @@ describe('Phase 07 Booking Lifecycle (e2e)', () => {
       });
       expect(outbox.length).toBeGreaterThan(0);
     });
+
+    it('enforces BOLA protection: forbids third-party user from viewing events (SEC-04)', async () => {
+      const resOther = await request(app.getHttpServer())
+        .post('/v1/auth/register')
+        .send({ mobile: `U${Math.random().toString().slice(2, 10)}`, password: 'password123', role: 'USER' });
+
+      const res = await request(app.getHttpServer())
+        .get(`/v1/bookings/${bookingId}/events`)
+        .set('Authorization', `Bearer ${resOther.body.access_token}`);
+
+      expect(res.status).toBe(403);
+      expect(res.body.message).toContain('Not authorized to view booking events');
+    });
+
+    it('allows assigned driver to view events (SEC-04)', async () => {
+      const eventsRes = await request(app.getHttpServer())
+        .get(`/v1/bookings/${bookingId}/events`)
+        .set('Authorization', `Bearer ${driverToken}`);
+
+      expect(eventsRes.status).toBe(200);
+      expect(eventsRes.body.length).toBeGreaterThanOrEqual(5);
+    });
   });
 });

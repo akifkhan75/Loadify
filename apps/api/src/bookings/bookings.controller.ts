@@ -19,7 +19,10 @@ export class BookingsController {
   }
 
   @Get(':id/events')
-  async getEvents(@Param('id') id: string) {
-    return this.bookingsService.getEvents(id);
+  async getEvents(
+    @CurrentUser() user: any,
+    @Param('id') id: string
+  ) {
+    return this.bookingsService.getEvents(id, user.id, user.role);
   }
 }

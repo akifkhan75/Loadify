@@ -22,8 +22,8 @@ let BookingsController = class BookingsController {
     async transition(user, id, body) {
         return this.bookingsService.transition(id, user.id, user.role, body.status, body.reason);
     }
-    async getEvents(id) {
-        return this.bookingsService.getEvents(id);
+    async getEvents(user, id) {
+        return this.bookingsService.getEvents(id, user.id, user.role);
     }
 };
 __decorate([
@@ -37,9 +37,10 @@ __decorate([
 ], BookingsController.prototype, "transition", null);
 __decorate([
     Get(':id/events'),
-    __param(0, Param('id')),
+    __param(0, CurrentUser()),
+    __param(1, Param('id')),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String]),
+    __metadata("design:paramtypes", [Object, String]),
     __metadata("design:returntype", Promise)
 ], BookingsController.prototype, "getEvents", null);
 BookingsController = __decorate([

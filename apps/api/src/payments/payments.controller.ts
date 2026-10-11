@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Param, Body, UseGuards, Headers, Request } from '@nestjs/common';
+import { Controller, Post, Get, Param, Body, UseGuards, Headers, BadRequestException } from '@nestjs/common';
 import { PaymentsService } from './payments.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
@@ -12,19 +12,23 @@ export class PaymentsController {
   @Post('intent')
   async createIntent(
     @CurrentUser() user: any,
-    @Body() body: { shipmentId: string; method: PaymentMethod; amount: number }
+    @Body() body: { shipmentId: string; method: PaymentMethod; amount?: number }
   ) {
-    return this.paymentsService.createPaymentIntent(body.shipmentId, body.method, body.amount);
+    return this.paymentsService.createPaymentIntent(user.id, body.shipmentId, body.method, body.amount);
   }
 
   @Post('webhook/:provider')
   async handleWebhook(
     @Param('provider') provider: string,
-    @Headers('stripe-signature') signature: string, // example sig header
-    @Body() payload: any
+    @Headers('stripe-signature') stripeSig?: string,
+    @Headers('x-signature') xSig?: string,
+    @Body() payload?: any
   ) {
-    // Note: in a real app you'd use raw body.
-    return this.paymentsService.handleWebhook(provider, payload, signature || 'test-sig');
+    const signature = stripeSig || xSig;
+    if (!signature) {
+      throw new BadRequestException('Missing signature');
+    }
+    return this.paymentsService.handleWebhook(provider, payload, signature);
   }
 
   @UseGuards(JwtAuthGuard)
