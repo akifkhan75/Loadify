@@ -90,43 +90,45 @@ describe('Phase 08 Tracking & POD (e2e)', () => {
       await request(httpServer).post(`/v1/offers/${offerId}/user-accept`).set('Authorization', `Bearer ${userToken}`);
     });
 
-    it('submits location updates via WebSockets', (done) => {
-      clientSocket = io(`http://127.0.0.1:${port}`, {
-        auth: { token: driverToken },
-        transports: ['websocket']
-      });
+    it('submits location updates via WebSockets', async () => {
+      await new Promise<void>((resolve) => {
+        clientSocket = io(`http://127.0.0.1:${port}`, {
+          auth: { token: driverToken },
+          transports: ['websocket']
+        });
 
-      clientSocket.on('connect', () => {
-        // Join room
-        clientSocket.emit('join_shipment', { shipmentId: bookingId });
+        clientSocket.on('connect', () => {
+          // Join room
+          clientSocket.emit('join_shipment', { shipmentId: bookingId });
 
-        // Send location
-        setTimeout(() => {
-          clientSocket.emit('location_update', {
-            shipmentId: bookingId,
-            lat: 31.51,
-            lng: 74.31,
-            speed: 40
-          });
-        }, 100);
-      });
+          // Send location
+          setTimeout(() => {
+            clientSocket.emit('location_update', {
+              shipmentId: bookingId,
+              lat: 31.51,
+              lng: 74.31,
+              speed: 40
+            });
+          }, 100);
+        });
 
-      // User socket verifying receipt
-      const userSocket = io(`http://127.0.0.1:${port}`, {
-        auth: { token: userToken },
-        transports: ['websocket']
-      });
+        // User socket verifying receipt
+        const userSocket = io(`http://127.0.0.1:${port}`, {
+          auth: { token: userToken },
+          transports: ['websocket']
+        });
 
-      userSocket.on('connect', () => {
-        userSocket.emit('join_shipment', { shipmentId: bookingId });
-      });
+        userSocket.on('connect', () => {
+          userSocket.emit('join_shipment', { shipmentId: bookingId });
+        });
 
-      userSocket.on('location_changed', (data) => {
-        expect(data.lat).toBe(31.51);
-        expect(data.shipmentId).toBe(bookingId);
-        userSocket.disconnect();
-        clientSocket.disconnect();
-        done();
+        userSocket.on('location_changed', (data) => {
+          expect(data.lat).toBe(31.51);
+          expect(data.shipmentId).toBe(bookingId);
+          userSocket.disconnect();
+          clientSocket.disconnect();
+          resolve();
+        });
       });
     });
 
