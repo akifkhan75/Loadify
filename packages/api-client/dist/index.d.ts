@@ -87,6 +87,14 @@ export declare class LoadifyApiClient {
         rating: number;
         comment?: string;
     }): Promise<any>;
+    createOrganization(name: string, taxId?: string): Promise<any>;
+    getOrganization(orgId: string): Promise<any>;
+    addOrganizationMember(orgId: string, accountId: string, role?: string): Promise<any>;
+    uploadBusinessCsv(orgId: string, rows: any[]): Promise<any>;
+    getBusinessImports(orgId: string): Promise<any[]>;
+    createRecurringTemplate(orgId: string, cronExpression: string, payloadTemplate: any): Promise<any>;
+    getRecurringTemplates(orgId: string): Promise<any[]>;
+    getBusinessShipments(orgId: string): Promise<any[]>;
     parseRideRequestWithAI(prompt: string, language?: Language): Promise<RideInfoFromAI>;
     findDrivers(vehicleId: string, schedule: BookingSchedule, serviceLevel: ServiceLevel, userId: string): Promise<AvailableDriver[]>;
     confirmBooking(offer: AvailableDriver): Promise<{

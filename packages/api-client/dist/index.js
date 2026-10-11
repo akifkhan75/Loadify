@@ -159,6 +159,44 @@ export class LoadifyApiClient {
         return res.data;
     }
     // ==========================================
+    // Organizations & Business API
+    // ==========================================
+    async createOrganization(name, taxId) {
+        const res = await this.client.post('/v1/organizations', { name, taxId });
+        return res.data;
+    }
+    async getOrganization(orgId) {
+        const res = await this.client.get(`/v1/organizations/${orgId}`);
+        return res.data;
+    }
+    async addOrganizationMember(orgId, accountId, role) {
+        const res = await this.client.post(`/v1/organizations/${orgId}/members`, { accountId, role });
+        return res.data;
+    }
+    async uploadBusinessCsv(orgId, rows) {
+        const res = await this.client.post(`/v1/business/${orgId}/imports`, { rows });
+        return res.data;
+    }
+    async getBusinessImports(orgId) {
+        const res = await this.client.get(`/v1/business/${orgId}/imports`);
+        return res.data;
+    }
+    async createRecurringTemplate(orgId, cronExpression, payloadTemplate) {
+        const res = await this.client.post(`/v1/business/${orgId}/recurring`, {
+            cronExpression,
+            payloadTemplate,
+        });
+        return res.data;
+    }
+    async getRecurringTemplates(orgId) {
+        const res = await this.client.get(`/v1/business/${orgId}/recurring`);
+        return res.data;
+    }
+    async getBusinessShipments(orgId) {
+        const res = await this.client.get(`/v1/business/${orgId}/shipments`);
+        return res.data;
+    }
+    // ==========================================
     // Backward-Compatible Helpers for Existing App
     // ==========================================
     async parseRideRequestWithAI(prompt, language) {

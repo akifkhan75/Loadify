@@ -258,6 +258,57 @@ export class LoadifyApiClient {
   }
 
   // ==========================================
+  // Organizations & Business API
+  // ==========================================
+
+  async createOrganization(name: string, taxId?: string): Promise<any> {
+    const res = await this.client.post('/v1/organizations', { name, taxId });
+    return res.data;
+  }
+
+  async getOrganization(orgId: string): Promise<any> {
+    const res = await this.client.get(`/v1/organizations/${orgId}`);
+    return res.data;
+  }
+
+  async addOrganizationMember(orgId: string, accountId: string, role?: string): Promise<any> {
+    const res = await this.client.post(`/v1/organizations/${orgId}/members`, { accountId, role });
+    return res.data;
+  }
+
+  async uploadBusinessCsv(orgId: string, rows: any[]): Promise<any> {
+    const res = await this.client.post(`/v1/business/${orgId}/imports`, { rows });
+    return res.data;
+  }
+
+  async getBusinessImports(orgId: string): Promise<any[]> {
+    const res = await this.client.get(`/v1/business/${orgId}/imports`);
+    return res.data;
+  }
+
+  async createRecurringTemplate(
+    orgId: string,
+    cronExpression: string,
+    payloadTemplate: any,
+  ): Promise<any> {
+    const res = await this.client.post(`/v1/business/${orgId}/recurring`, {
+      cronExpression,
+      payloadTemplate,
+    });
+    return res.data;
+  }
+
+  async getRecurringTemplates(orgId: string): Promise<any[]> {
+    const res = await this.client.get(`/v1/business/${orgId}/recurring`);
+    return res.data;
+  }
+
+  async getBusinessShipments(orgId: string): Promise<any[]> {
+    const res = await this.client.get(`/v1/business/${orgId}/shipments`);
+    return res.data;
+  }
+
+  // ==========================================
   // Backward-Compatible Helpers for Existing App
   // ==========================================
 

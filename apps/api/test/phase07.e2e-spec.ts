@@ -40,7 +40,7 @@ describe('Phase 07 Booking Lifecycle (e2e)', () => {
 
     const cat = await prisma.vehicleCategory.findFirst();
     await prisma.vehicle.create({
-      data: { ownerId: resD.body.user.id, categoryId: cat!.id, make: 'Toyota', model: 'A', year: 2020, licensePlate: `D-${Date.now()}`, status: 'APPROVED' },
+      data: { ownerId: resD.body.user.id, categoryId: cat!.id, make: 'Toyota', model: 'A', year: 2020, licensePlate: `D-P07-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, status: 'APPROVED' },
     });
   });
 
