@@ -5,6 +5,7 @@ import styled from 'styled-components/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppDispatch } from '../../store/hooks.ts';
 import { completeDeliveryWithOtpThunk, confirmCashCollectedThunk } from '../../store/slices/driverSlice.ts';
+import DriverLanguageToggle from '../common/DriverLanguageToggle.tsx';
 
 type BookingTab = 'upcoming' | 'current' | 'past';
 type TripStep = 'EN_ROUTE_PICKUP' | 'ARRIVED_AT_PICKUP' | 'IN_TRANSIT' | 'ARRIVED_AT_DELIVERY' | 'DELIVERED';
@@ -48,19 +49,19 @@ const DriverBookings: React.FC = () => {
 
     const handleVerifyOtp = () => {
         if (!otpCode || otpCode.trim().length < 4) {
-            Alert.alert('Invalid OTP', 'Please enter a valid 4-digit customer delivery OTP.');
+            Alert.alert(t('invalid_otp_title'), t('invalid_otp_desc'));
             return;
         }
         dispatch(completeDeliveryWithOtpThunk({ shipmentId: 'active-job-1', otpCode: otpCode.trim() }));
         setOtpModalOpen(false);
         setTripStep('DELIVERED');
-        Alert.alert('Delivery Verified', 'Proof of delivery verified successfully!');
+        Alert.alert(t('delivery_verified_title'), t('delivery_verified_desc'));
     };
 
     const handleCollectCash = () => {
         dispatch(confirmCashCollectedThunk('active-job-1'));
         setIsCashCollected(true);
-        Alert.alert('Cash Collected', 'Rs. 2,500 recorded in your cash ledger.');
+        Alert.alert(t('cash_collected'), t('cash_recorded_desc', 'Rs. 2,500'));
         setHasActiveJob(false);
     };
 
@@ -78,45 +79,45 @@ const DriverBookings: React.FC = () => {
             <ScrollView contentContainerStyle={{ padding: 16 }}>
                 <JobCard>
                     <JobHeader>
-                        <JobTitle>Active Shipment #LDF-9102</JobTitle>
+                        <JobTitle>{t('active_shipment', 'LDF-9102')}</JobTitle>
                         <FareBadge>Rs. 2,500</FareBadge>
                     </JobHeader>
 
                     <LocationSection>
                         <LocRow>
                             <LocDot color="#10B981" />
-                            <LocLabel>Pickup: Gulberg III, Lahore</LocLabel>
+                            <LocLabel>{t('pickup')}: Gulberg III, Lahore</LocLabel>
                         </LocRow>
                         <LocLine />
                         <LocRow>
                             <LocDot color="#EF4444" />
-                            <LocLabel>Dropoff: DHA Phase 6, Lahore</LocLabel>
+                            <LocLabel>{t('dropoff')}: DHA Phase 6, Lahore</LocLabel>
                         </LocRow>
                     </LocationSection>
 
                     <StatusBanner>
                         <StatusText>
-                            {tripStep === 'EN_ROUTE_PICKUP' && 'En route to pickup location'}
-                            {tripStep === 'ARRIVED_AT_PICKUP' && 'Arrived at pickup location'}
-                            {tripStep === 'IN_TRANSIT' && 'In transit to delivery destination'}
-                            {tripStep === 'ARRIVED_AT_DELIVERY' && 'Arrived at destination'}
-                            {tripStep === 'DELIVERED' && 'Delivered — Pending Cash Collection'}
+                            {tripStep === 'EN_ROUTE_PICKUP' && t('en_route_pickup')}
+                            {tripStep === 'ARRIVED_AT_PICKUP' && t('arrived_at_pickup')}
+                            {tripStep === 'IN_TRANSIT' && t('in_transit')}
+                            {tripStep === 'ARRIVED_AT_DELIVERY' && t('arrived_at_delivery')}
+                            {tripStep === 'DELIVERED' && t('delivered_pending_cash')}
                         </StatusText>
                     </StatusBanner>
 
                     {tripStep !== 'DELIVERED' ? (
                         <ActionButton onPress={handleAdvanceTrip}>
                             <ActionButtonText>
-                                {tripStep === 'EN_ROUTE_PICKUP' && 'Mark Arrived at Pickup'}
-                                {tripStep === 'ARRIVED_AT_PICKUP' && 'Start Trip (In Transit)'}
-                                {tripStep === 'IN_TRANSIT' && 'Mark Arrived at Delivery'}
-                                {tripStep === 'ARRIVED_AT_DELIVERY' && 'Complete Delivery (Enter OTP)'}
+                                {tripStep === 'EN_ROUTE_PICKUP' && t('mark_arrived_pickup')}
+                                {tripStep === 'ARRIVED_AT_PICKUP' && t('start_trip')}
+                                {tripStep === 'IN_TRANSIT' && t('mark_arrived_delivery')}
+                                {tripStep === 'ARRIVED_AT_DELIVERY' && t('complete_delivery_otp')}
                             </ActionButtonText>
                         </ActionButton>
                     ) : (
                         <CashButton onPress={handleCollectCash} disabled={isCashCollected}>
                             <CashButtonText>
-                                {isCashCollected ? 'Cash Collected' : 'Confirm Cash Collection (Rs. 2,500)'}
+                                {isCashCollected ? t('cash_collected') : t('confirm_cash_collection', 'Rs. 2,500')}
                             </CashButtonText>
                         </CashButton>
                     )}
@@ -129,6 +130,7 @@ const DriverBookings: React.FC = () => {
         <Container edges={['top', 'bottom']}>
              <Header>
                 <HeaderText>{t('my_bookings')}</HeaderText>
+                <DriverLanguageToggle />
             </Header>
             <TabContainer>
                 {(Object.keys(tabLabels) as BookingTab[]).map(tab => (
@@ -155,9 +157,9 @@ const DriverBookings: React.FC = () => {
             <Modal visible={isOtpModalOpen} transparent animationType="fade">
                 <ModalOverlay>
                     <ModalCard>
-                        <ModalTitle>Enter Delivery OTP</ModalTitle>
+                        <ModalTitle>{t('enter_delivery_otp')}</ModalTitle>
                         <Text style={{ color: '#666', marginBottom: 12 }}>
-                            Ask the customer for their 4-digit verification code.
+                            {t('ask_customer_otp')}
                         </Text>
                         <OtpInput
                             value={otpCode}
@@ -171,7 +173,7 @@ const DriverBookings: React.FC = () => {
                                 <ModalButtonText>{t('cancel')}</ModalButtonText>
                             </ModalButton>
                             <ModalButton primary onPress={handleVerifyOtp}>
-                                <ModalButtonText primary>Verify & Complete</ModalButtonText>
+                                <ModalButtonText primary>{t('verify_and_complete')}</ModalButtonText>
                             </ModalButton>
                         </ModalActions>
                     </ModalCard>
@@ -186,8 +188,10 @@ const Container = styled(SafeAreaView)`
     background-color: ${props => props.theme.colors.background};
 `;
 const Header = styled(View)`
-    padding: 16px;
+    flex-direction: row;
+    justify-content: space-between;
     align-items: center;
+    padding: 16px;
 `;
 const HeaderText = styled(Text)`
     font-size: 22px;

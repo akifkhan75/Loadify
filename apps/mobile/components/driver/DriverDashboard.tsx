@@ -8,6 +8,7 @@ import { useI18n } from '../../hooks/useI18n.ts';
 import styled from 'styled-components/native';
 import { useTheme } from '../../hooks/useTheme.ts';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import DriverLanguageToggle from '../common/DriverLanguageToggle.tsx';
 
 type ChatTarget = { id: string; name: string, chatId: string };
 
@@ -36,7 +37,7 @@ const RideRequestCard = ({
                 </View>
                 <BadgeContainer>
                     <VehicleText>{request.vehicle}</VehicleText>
-                    <ScheduleBadge>{request.schedule || 'Immediate'}</ScheduleBadge>
+                    <ScheduleBadge>{request.schedule || t('immediate')}</ScheduleBadge>
                 </BadgeContainer>
              </CardHeader>
              <LocationInfo>
@@ -50,7 +51,7 @@ const RideRequestCard = ({
                 </LocationRow>
              </LocationInfo>
              <CargoRow>
-                 <CargoText>📦 Cargo: {request.cargoDescription || 'Commercial Freight'} ({request.weightKg ? `${request.weightKg.toLocaleString()} kg` : '1,500 kg'})</CargoText>
+                 <CargoText>📦 {t('cargo')}: {request.cargoDescription || t('commercial_freight')} ({request.weightKg ? `${request.weightKg.toLocaleString()} kg` : '1,500 kg'})</CargoText>
              </CargoRow>
              <CardActions>
                 <ActionButton color="reject" onPress={() => onReject(request)}>
@@ -107,7 +108,7 @@ const DriverDashboard: React.FC = () => {
         if (!counterTarget) return;
         const parsed = parseInt(counterFare, 10);
         if (isNaN(parsed) || parsed <= 0) {
-            Alert.alert('Invalid Fare', 'Please enter a valid fare in PKR.');
+            Alert.alert(t('invalid_fare_title'), t('invalid_fare_desc'));
             return;
         }
         dispatch(respondToRequest({
@@ -116,22 +117,25 @@ const DriverDashboard: React.FC = () => {
             newFare: parsed
         }));
         setCounterTarget(null);
-        Alert.alert(t('offer_sent'), `Counter offer of Rs. ${parsed} submitted.`);
+        Alert.alert(t('offer_sent'), t('counter_submitted_desc', `Rs. ${parsed.toLocaleString()}`));
     };
 
     return (
         <Container edges={['top', 'bottom']}>
             <Header>
-                <View>
+                <View style={{ flex: 1, marginRight: 8 }}>
                     <WelcomeText>{t('welcome_back', driver.name ? driver.name.split(' ')[0] : 'Driver')}</WelcomeText>
                     <StatusText isOnline={isOnline}>{isOnline ? t('you_are_online') : t('you_are_offline')}</StatusText>
                 </View>
-                <Switch
-                    value={isOnline}
-                    onValueChange={() => { dispatch(toggleOnlineStatus()); }}
-                    trackColor={{ false: "#767577", true: theme.colors.primary }}
-                    thumbColor={"#f4f3f4"}
-                />
+                <HeaderActions>
+                    <DriverLanguageToggle style={{ marginRight: 8 }} />
+                    <Switch
+                        value={isOnline}
+                        onValueChange={() => { dispatch(toggleOnlineStatus()); }}
+                        trackColor={{ false: "#767577", true: theme.colors.primary }}
+                        thumbColor={"#f4f3f4"}
+                    />
+                </HeaderActions>
             </Header>
             <FlatList
                 data={requests}
@@ -174,15 +178,15 @@ const DriverDashboard: React.FC = () => {
             <Modal visible={!!counterTarget} transparent animationType="fade">
                 <ModalOverlay>
                     <ModalCard>
-                        <ModalTitle>{t('propose_new_time') || 'Counter Offer'}</ModalTitle>
+                        <ModalTitle>{t('counter_offer')}</ModalTitle>
                         <Text style={{ color: '#666', marginBottom: 12 }}>
-                            Original fare: Rs. {counterTarget?.fare}
+                            {t('original_fare', counterTarget?.fare ? `Rs. ${counterTarget.fare.toLocaleString()}` : '0')}
                         </Text>
                         <CounterInput
                             value={counterFare}
                             onChangeText={setCounterFare}
                             keyboardType="numeric"
-                            placeholder="Your Proposed Fare (PKR)"
+                            placeholder={t('proposed_fare_placeholder')}
                         />
                         <ModalActions>
                             <ModalButton onPress={() => setCounterTarget(null)}>
@@ -210,6 +214,10 @@ const Header = styled(View)`
     align-items: center;
     padding: 16px;
     margin-bottom: 16px;
+`;
+const HeaderActions = styled(View)`
+    flex-direction: row;
+    align-items: center;
 `;
 const WelcomeText = styled(Text)`
     font-size: 24px;

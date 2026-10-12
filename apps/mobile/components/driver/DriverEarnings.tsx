@@ -5,6 +5,7 @@ import styled from 'styled-components/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppDispatch, useAppSelector } from '../../store/hooks.ts';
 import { fetchDriverLedger } from '../../store/slices/driverSlice.ts';
+import DriverLanguageToggle from '../common/DriverLanguageToggle.tsx';
 
 const DriverEarnings: React.FC = () => {
     const { t } = useI18n();
@@ -23,6 +24,7 @@ const DriverEarnings: React.FC = () => {
         <Container edges={['top', 'bottom']}>
              <Header>
                 <HeaderText>{t('earnings')}</HeaderText>
+                <DriverLanguageToggle />
             </Header>
             <Content>
                 <Card>
@@ -30,12 +32,12 @@ const DriverEarnings: React.FC = () => {
                     <Amount>{displayAmount}</Amount>
                     <BreakdownRow>
                         <BreakdownItem>
-                            <BreakdownLabel>Completed Deliveries</BreakdownLabel>
-                            <BreakdownValue>{ledgerBalance !== 0 ? '12 Trips' : '0 Trips'}</BreakdownValue>
+                            <BreakdownLabel>{t('completed_deliveries')}</BreakdownLabel>
+                            <BreakdownValue>{t('trips_count', ledgerBalance !== 0 ? '12' : '0')}</BreakdownValue>
                         </BreakdownItem>
                         <BreakdownItem>
-                            <BreakdownLabel>Commission Rate</BreakdownLabel>
-                            <BreakdownValue>15% Standard</BreakdownValue>
+                            <BreakdownLabel>{t('commission_rate')}</BreakdownLabel>
+                            <BreakdownValue>{t('standard_commission')}</BreakdownValue>
                         </BreakdownItem>
                     </BreakdownRow>
                 </Card>
@@ -46,15 +48,15 @@ const DriverEarnings: React.FC = () => {
                         <TransactionList>
                             <TransactionRow>
                                 <View>
-                                    <TransactionTitle>Freight Payout: Lahore -> Karachi</TransactionTitle>
-                                    <TransactionDate>Yesterday, 04:30 PM</TransactionDate>
+                                    <TransactionTitle>{t('freight_payout', 'Lahore', 'Karachi')}</TransactionTitle>
+                                    <TransactionDate>{t('yesterday_time')}</TransactionDate>
                                 </View>
                                 <TransactionAmount positive>+Rs. 18,500</TransactionAmount>
                             </TransactionRow>
                             <TransactionRow>
                                 <View>
-                                    <TransactionTitle>Platform Commission Deduction</TransactionTitle>
-                                    <TransactionDate>Yesterday, 04:30 PM</TransactionDate>
+                                    <TransactionTitle>{t('platform_commission_deduction')}</TransactionTitle>
+                                    <TransactionDate>{t('yesterday_time')}</TransactionDate>
                                 </View>
                                 <TransactionAmount>-Rs. 2,775</TransactionAmount>
                             </TransactionRow>
@@ -76,8 +78,10 @@ const Container = styled(SafeAreaView)`
     background-color: ${props => props.theme.colors.background};
 `;
 const Header = styled(View)`
-    padding: 16px;
+    flex-direction: row;
+    justify-content: space-between;
     align-items: center;
+    padding: 16px;
 `;
 const HeaderText = styled(Text)`
     font-size: 22px;
