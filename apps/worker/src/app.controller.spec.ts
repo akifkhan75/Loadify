@@ -19,4 +19,14 @@ describe('AppController', () => {
       expect(appController.getHello()).toBe('Hello World!');
     });
   });
+
+  describe('health', () => {
+    it('should return health status ok with service name', () => {
+      const health = appController.getHealth();
+      expect(health.status).toBe('ok');
+      expect(health.service).toBe('loadify-worker');
+      expect(health.uptime).toBeGreaterThanOrEqual(0);
+      expect(health.timestamp).toBeDefined();
+    });
+  });
 });
