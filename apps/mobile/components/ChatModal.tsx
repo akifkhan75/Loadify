@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Modal, FlatList, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator, View, Text, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChatMessage } from '../types/types.ts';
@@ -25,7 +25,7 @@ const ChatModal: React.FC<ChatModalProps> = ({ isVisible, onClose, chatId, curre
     const [isSending, setIsSending] = useState(false);
     const flatListRef = useRef<FlatList>(null);
 
-    const fetchMessages = async () => {
+    const fetchMessages = useCallback(async () => {
         try {
             const history = await getChatHistory(chatId);
             setMessages(history);
@@ -34,14 +34,14 @@ const ChatModal: React.FC<ChatModalProps> = ({ isVisible, onClose, chatId, curre
         } finally {
             setIsLoading(false);
         }
-    };
+    }, [chatId]);
     
     useEffect(() => {
         if (isVisible) {
             setIsLoading(true);
             fetchMessages();
         }
-    }, [isVisible, chatId]);
+    }, [isVisible, fetchMessages]);
 
     const handleSendMessage = async () => {
         if (!newMessage.trim()) return;

@@ -73,3 +73,10 @@ yarn-error.log
 !.yarn/releases
 !.yarn/sdks
 !.yarn/versions
+
+# Turbo & Build outputs
+.turbo/
+**/dist/
+**/.next/
+*.tsbuildinfo
+

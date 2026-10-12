@@ -39,7 +39,7 @@ describe('Phase 04 Fleet & Cargo (e2e)', () => {
       const res = await request(app.getHttpServer()).get('/v1/service-areas');
       expect(res.status).toBe(200);
       expect(res.body.length).toBeGreaterThanOrEqual(2);
-      expect(res.body.some((sa) => sa.name === 'Lahore')).toBe(true);
+      expect(res.body.some((sa: any) => sa.name === 'Lahore')).toBe(true);
     });
   });
 

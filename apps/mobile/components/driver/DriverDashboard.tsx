@@ -14,13 +14,13 @@ type ChatTarget = { id: string; name: string, chatId: string };
 
 const RideRequestCard = ({
     request,
-    onChat,
+    onChat: _onChat,
     onAccept,
     onReject,
     onCounter
 }: {
     request: RideRequest;
-    onChat: (chatTarget: ChatTarget) => void;
+    onChat?: (chatTarget: ChatTarget) => void;
     onAccept: (request: RideRequest) => void;
     onReject: (request: RideRequest) => void;
     onCounter: (request: RideRequest) => void;

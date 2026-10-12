@@ -8,7 +8,7 @@ interface DriverLanguageToggleProps {
 }
 
 const DriverLanguageToggle: React.FC<DriverLanguageToggleProps> = ({ style }) => {
-  const { language, setLanguage, t } = useI18n();
+  const { language, setLanguage } = useI18n();
   const { theme } = useTheme();
 
   const isUrdu = language === 'ur';

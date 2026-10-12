@@ -1,14 +1,14 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, TouchableOpacity, ActivityIndicator, Alert, TextInput, Text, FlatList, ScrollView, Image } from 'react-native';
 import styled from 'styled-components/native';
 import { useTheme } from '../../hooks/useTheme.ts';
-import { User, AvailableDriver, BookingStatus, Vehicle, Driver, ServiceLevel } from '../../types/types.ts';
+import { User, AvailableDriver, BookingStatus, Driver, ServiceLevel } from '../../types/types.ts';
 import { VEHICLES } from '../../constants.tsx';
 import { useI18n } from '../../hooks/useI18n.ts';
 import { useAppDispatch, useAppSelector } from '../../store/hooks.ts';
 import {
-    setPickup, setDropoff, setAiPrompt, setSelectedVehicleId, setSchedule, selectOffer, resetBooking,
-    fetchRideFromAI, searchForDrivers, confirmRideBooking, goToDriverList
+    setPickup, setDropoff, setAiPrompt, setSelectedVehicleId, selectOffer, resetBooking,
+    searchForDrivers, confirmRideBooking
 } from '../../store/slices/bookingSlice.ts';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import ChatModal from '../ChatModal.tsx';
@@ -18,7 +18,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import RatingScreen from '../RatingScreen.tsx';
 import { createReview } from '../../services/api.ts';
 
-type BookingTab = 'ai' | 'manual';
 type ChatTarget = { id: string; name: string, chatId: string };
 
 const UserHome: React.FC<{ navigation: any }> = ({ navigation }) => {
@@ -29,20 +28,20 @@ const UserHome: React.FC<{ navigation: any }> = ({ navigation }) => {
     const user = account as User;
 
     const {
-        status, pickup, dropoff, aiPrompt, selectedVehicleId, schedule, serviceLevel, availableDrivers, selectedOffer, confirmedDriver, searchStatus, error: bookingError
+        status, confirmedDriver
     } = useAppSelector(state => state.booking);
     
     const [isChatOpen, setIsChatOpen] = useState(false);
     const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
     const [isRatingVisible, setRatingVisible] = useState(false); // For rating modal
 
-    const { isListening, recognizedText, startRecognition, stopRecognition, error: voiceError } = useVoiceRecognition();
+    const { recognizedText, error: voiceError } = useVoiceRecognition();
 
     useEffect(() => {
         if(recognizedText) {
             dispatch(setAiPrompt(recognizedText));
         }
-    }, [recognizedText]);
+    }, [recognizedText, dispatch]);
 
     useEffect(() => {
         if(voiceError) {

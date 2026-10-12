@@ -2,7 +2,6 @@ import React from 'react';
 import { TouchableOpacity, Text } from 'react-native';
 import { useI18n } from '../../hooks/useI18n.ts';
 import styled from 'styled-components/native';
-import { useTheme } from '../../hooks/useTheme.ts';
 
 const SwitcherButton = styled(TouchableOpacity)`
   background-color: ${props => props.theme.colors.card};

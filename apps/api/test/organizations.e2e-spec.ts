@@ -25,22 +25,48 @@ describe('Organizations & Auth (e2e)', () => {
     await app.close();
   });
 
+  const uniqueMobile = () => Math.random().toString().slice(2, 12);
+
   it('should deny role escalation', async () => {
     // Attempt to register as ADMIN without proper authorization
     const res = await request(app.getHttpServer())
       .post('/v1/auth/register')
       .send({
-        mobile: '9999999999',
+        mobile: uniqueMobile(),
         password: 'password123',
         role: 'ADMIN', // User tries to escalate to ADMIN
       });
 
-    // Our current implementation doesn't block this yet! 
-    // We need to fix the auth controller to ignore 'role' field or protect ADMIN creation.
-    // For now, this is the e2e test stub.
+    expect(res.status).toBe(409);
+    expect(res.body.message).toBe('Cannot register as ADMIN');
   });
 
   it('should deny cross-organization access', async () => {
-    // Create two users, two orgs, and try to access the other's org.
+    // Create two users, two orgs, and verify access denial
+    const resA = await request(app.getHttpServer())
+      .post('/v1/auth/register')
+      .send({ mobile: uniqueMobile(), password: 'password123', role: 'USER' });
+    const userAToken = resA.body.access_token;
+
+    const resB = await request(app.getHttpServer())
+      .post('/v1/auth/register')
+      .send({ mobile: uniqueMobile(), password: 'password123', role: 'USER' });
+    const userBToken = resB.body.access_token;
+
+    const orgRes = await request(app.getHttpServer())
+      .post('/v1/organizations')
+      .set('Authorization', `Bearer ${userAToken}`)
+      .send({ name: 'Alpha Logistics' });
+
+    expect(orgRes.status).toBe(201);
+    const orgId = orgRes.body.id;
+
+    // User B tries to view User A's organization
+    const deniedRes = await request(app.getHttpServer())
+      .get(`/v1/organizations/${orgId}`)
+      .set('Authorization', `Bearer ${userBToken}`);
+
+    expect(deniedRes.status).toBe(403);
+    expect(deniedRes.body.message).toBe('You are not a member of this organization');
   });
 });

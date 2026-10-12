@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { View, ActivityIndicator, Text, TouchableOpacity, ScrollView, TextInput, Alert } from 'react-native';
+import { View, ActivityIndicator, Text, TouchableOpacity, ScrollView, TextInput } from 'react-native';
 import { useI18n } from '../../hooks/useI18n.ts';
-import { Gender, AppView } from '../../types/types.ts';
 import { useAppDispatch, useAppSelector } from '../../store/hooks.ts';
-import { signupUser, setView, clearAuthError } from '../../store/slices/authSlice.ts';
+import { signupUser, clearAuthError } from '../../store/slices/authSlice.ts';
 import styled from 'styled-components/native';
 import { useTheme } from '../../hooks/useTheme.ts';
 import Icon from '../common/Icon.tsx';
