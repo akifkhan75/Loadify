@@ -41,7 +41,8 @@ describe('PaymentsService', () => {
     process.env.WEBHOOK_SECRET = WEBHOOK_SECRET;
 
     txMock = {
-      payment: { update: vi.fn() },
+      payment: { update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }), findUniqueOrThrow: vi.fn() },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
       ledgerEntry: { create: vi.fn() },
       shipment: { findUnique: vi.fn() },
     };
@@ -53,6 +54,8 @@ describe('PaymentsService', () => {
         findFirst: vi.fn(),
         create: vi.fn(),
         update: vi.fn(),
+        updateMany: vi.fn(),
+        findUniqueOrThrow: vi.fn(),
       },
       webhookEvent: {
         findUnique: vi.fn(),
@@ -253,7 +256,7 @@ describe('PaymentsService', () => {
       const result = await service.handleWebhook('stripe', validPayload, sig);
 
       expect(result).toEqual({ received: true });
-      expect(txMock.payment.update).toHaveBeenCalledWith(
+      expect(txMock.payment.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           data: { status: PaymentStatus.CAPTURED },
         }),
@@ -415,10 +418,10 @@ describe('PaymentsService', () => {
     it('should transition to RECONCILED and create commission ledger entry', async () => {
       prisma.payment.findUnique.mockResolvedValue(collectedPayment);
       prisma.countryConfig = { findFirst: vi.fn().mockResolvedValue({ taxRatePercent: 20 }) };
-      txMock.payment.update.mockResolvedValue({ ...collectedPayment, status: PaymentStatus.RECONCILED });
+      txMock.payment.findUniqueOrThrow.mockResolvedValue({ ...collectedPayment, status: PaymentStatus.RECONCILED });
       txMock.ledgerEntry.create.mockResolvedValue({});
 
-      const result = await service.reconcileCashPayment('pay-1');
+      const result = await service.reconcileCashPayment('pay-1', 'adm');
 
       expect(result.status).toBe(PaymentStatus.RECONCILED);
       expect(txMock.ledgerEntry.create).toHaveBeenCalledWith(
@@ -438,7 +441,7 @@ describe('PaymentsService', () => {
       });
 
       await expect(
-        service.reconcileCashPayment('pay-1'),
+        service.reconcileCashPayment('pay-1', 'adm'),
       ).rejects.toThrow(BadRequestException);
     });
   });

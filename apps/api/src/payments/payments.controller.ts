@@ -2,7 +2,16 @@ import { Controller, Post, Get, Param, Body, UseGuards, Headers, Req, BadRequest
 import { PaymentsService } from './payments.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
-import { PaymentMethod } from '@prisma/client';
+import { RolesGuard } from '../common/guards/roles.guard.js';
+import { PermissionsGuard } from '../common/guards/permissions.guard.js';
+import { AdminIpAllowlistGuard } from '../common/guards/admin-ip.guard.js';
+import { MfaGuard } from '../common/guards/mfa.guard.js';
+import { Roles } from '../common/decorators/roles.decorator.js';
+import { RequirePermissions } from '../common/decorators/permissions.decorator.js';
+import { Permissions } from '../common/permissions/permissions.js';
+import { PaymentMethod, Role } from '@prisma/client';
+
+
 @Controller('v1/payments')
 export class PaymentsController {
   constructor(private readonly paymentsService: PaymentsService) {}
@@ -41,6 +50,22 @@ export class PaymentsController {
     @Body() body: { shipmentId: string }
   ) {
     return this.paymentsService.recordCashCollection(body.shipmentId, user.id);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard, AdminIpAllowlistGuard, MfaGuard)
+  @Roles(Role.ADMIN)
+  @RequirePermissions(Permissions.FINANCE_CASH_RECONCILE)
+  @Post(':id/cash/reconcile')
+  async reconcileCash(@CurrentUser() user: any, @Param('id') id: string) {
+    return this.paymentsService.reconcileCashPayment(id, user.id);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard, AdminIpAllowlistGuard, MfaGuard)
+  @Roles(Role.ADMIN)
+  @RequirePermissions(Permissions.FINANCE_CASH_RECONCILE)
+  @Post(':id/cash/settle')
+  async settleCash(@CurrentUser() user: any, @Param('id') id: string) {
+    return this.paymentsService.settleCashPayment(id, user.id);
   }
 
   @UseGuards(JwtAuthGuard)

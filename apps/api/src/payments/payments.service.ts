@@ -143,16 +143,26 @@ export class PaymentsService {
       clientSecret = intent.clientSecret;
     }
 
-    const payment = await this.prisma.payment.create({
-      data: {
-        shipmentId,
-        method,
-        amount: finalAmount,
-        currency,
-        providerId,
-        clientSecret,
-      },
-    });
+    let payment;
+    try {
+      payment = await this.prisma.payment.create({
+        data: {
+          shipmentId,
+          method,
+          amount: finalAmount,
+          currency,
+          providerId,
+          clientSecret,
+        },
+      });
+    } catch (err: any) {
+      // Concurrent request created it first (shipmentId is unique): behave idempotently.
+      if (err?.code === 'P2002') {
+        const winner = await this.prisma.payment.findUnique({ where: { shipmentId } });
+        if (winner) return winner;
+      }
+      throw err;
+    }
 
     await this.prisma.auditLog.create({
       data: {
@@ -185,9 +195,14 @@ export class PaymentsService {
 
     // Create webhook record as UNPROCESSED (or skip if already created but not processed — retry case)
     if (!existingWebhook) {
-      await this.prisma.webhookEvent.create({
-        data: { id: webhookId, provider, type: parsedPayload.type, payload: parsedPayload, processed: false }
-      });
+      try {
+        await this.prisma.webhookEvent.create({
+          data: { id: webhookId, provider, type: parsedPayload.type, payload: parsedPayload, processed: false }
+        });
+      } catch (err: any) {
+        // A concurrent delivery of the same event inserted it first; capture below is itself idempotent.
+        if (err?.code !== 'P2002') throw err;
+      }
     }
 
     // Process FIRST, mark AFTER — so retries can re-process on failure
@@ -203,10 +218,12 @@ export class PaymentsService {
         const commissionRate = await this.getCommissionRate(payment.shipmentId);
 
         await this.prisma.$transaction(async (tx) => {
-          await tx.payment.update({
-            where: { id: payment.id },
-            data: { status: PaymentStatus.CAPTURED }
+          // Single winner: a concurrent delivery (even with a different event id) must not double-post the ledger.
+          const claimed = await tx.payment.updateMany({
+            where: { id: payment.id, status: { not: PaymentStatus.CAPTURED } },
+            data: { status: PaymentStatus.CAPTURED },
           });
+          if (claimed.count === 0) return;
 
           await tx.ledgerEntry.create({
             data: {
@@ -273,7 +290,7 @@ export class PaymentsService {
     });
   }
 
-  async reconcileCashPayment(paymentId: string) {
+  async reconcileCashPayment(paymentId: string, actorId: string) {
     const payment = await this.prisma.payment.findUnique({
       where: { id: paymentId },
       include: { shipment: { include: { driver: true } } },
@@ -284,19 +301,26 @@ export class PaymentsService {
       throw new BadRequestException(`Reconciliation requires CASH_COLLECTED status, got: ${payment.status}`);
     }
 
+    const driverAccountId = payment.shipment?.driver?.accountId;
+    if (!driverAccountId) {
+      throw new BadRequestException('Cannot reconcile a cash payment without an assigned driver');
+    }
+
     const commissionRate = await this.getCommissionRate(payment.shipmentId);
     const commission = Math.round(payment.amount * commissionRate);
-    const driverAccountId = payment.shipment?.driver?.accountId;
 
     return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.payment.update({
-        where: { id: payment.id },
+      const claimed = await tx.payment.updateMany({
+        where: { id: payment.id, status: PaymentStatus.CASH_COLLECTED },
         data: { status: PaymentStatus.RECONCILED },
       });
+      if (claimed.count === 0) {
+        throw new BadRequestException('Payment was already reconciled or changed state');
+      }
 
       await tx.ledgerEntry.create({
         data: {
-          accountId: driverAccountId!,
+          accountId: driverAccountId,
           paymentId: payment.id,
           type: LedgerEntryType.COMMISSION,
           amount: -commission,
@@ -304,21 +328,44 @@ export class PaymentsService {
         },
       });
 
-      return updated;
+      await tx.auditLog.create({
+        data: {
+          actorId,
+          action: 'CASH_PAYMENT_RECONCILED',
+          entityId: payment.id,
+          entityType: 'Payment',
+          details: { amount: payment.amount, commission, driverAccountId },
+        },
+      });
+
+      return tx.payment.findUniqueOrThrow({ where: { id: payment.id } });
     });
   }
 
-  async settleCashPayment(paymentId: string) {
+  async settleCashPayment(paymentId: string, actorId: string) {
     const payment = await this.prisma.payment.findUnique({ where: { id: paymentId } });
     if (!payment) throw new NotFoundException('Payment not found');
     if (payment.status !== PaymentStatus.RECONCILED) {
       throw new BadRequestException(`Settlement requires RECONCILED status, got: ${payment.status}`);
     }
 
-    return this.prisma.payment.update({
-      where: { id: paymentId },
+    const claimed = await this.prisma.payment.updateMany({
+      where: { id: paymentId, status: PaymentStatus.RECONCILED },
       data: { status: PaymentStatus.SETTLED },
     });
+    if (claimed.count === 0) {
+      throw new BadRequestException('Payment was already settled or changed state');
+    }
+    await this.prisma.auditLog.create({
+      data: {
+        actorId,
+        action: 'CASH_PAYMENT_SETTLED',
+        entityId: paymentId,
+        entityType: 'Payment',
+        details: { amount: payment.amount },
+      },
+    });
+    return this.prisma.payment.findUniqueOrThrow({ where: { id: paymentId } });
   }
 
   async getLedgerBalance(accountId: string) {
