@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { QuoteExpiryTask } from './quote-expiry.task.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { mockAdvisoryLock } from '../testing/lock-mock.js';
 
 describe('QuoteExpiryTask', () => {
   let task: QuoteExpiryTask;
@@ -12,6 +13,8 @@ describe('QuoteExpiryTask', () => {
         findMany: vi.fn(),
       },
     };
+
+    mockAdvisoryLock(prisma);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -59,5 +62,10 @@ describe('QuoteExpiryTask', () => {
     const result = await task.handleExpiredQuotes();
 
     expect(result.processedCount).toBe(0);
+  });
+
+  it('does nothing when the advisory lock is held elsewhere', async () => {
+    mockAdvisoryLock(prisma, false);
+    expect(await task.handleExpiredQuotes()).toEqual({ processedCount: 0 });
   });
 });

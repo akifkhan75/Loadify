@@ -70,13 +70,32 @@ describe('AuthController', () => {
       await (controller as any)[fn]({ mobile: 'm', password: 'p' }, req(), r);
       const calls = Object.fromEntries(r.cookie.mock.calls.map((c: any) => [c[0], c]));
       expect(calls.loadify_access_token[2]).toMatchObject({ httpOnly: true, sameSite: 'strict', path: '/api', maxAge: 900000 });
-      expect(calls.loadify_refresh_token[2]).toMatchObject({ httpOnly: true, sameSite: 'strict', path: '/api/v1/auth/refresh' });
+      expect(calls.loadify_refresh_token[2]).toMatchObject({ httpOnly: true, sameSite: 'strict', path: '/api/v1/auth' });
       expect(calls.loadify_csrf[2]).toMatchObject({ httpOnly: false, sameSite: 'strict', path: '/' });
       expect(calls.loadify_csrf[1]).toMatch(/^[0-9a-f]{64}$/);
       const body = r.json.mock.calls[0][0];
       expect(body.access_token).toBeUndefined();
       expect(body.refresh_token).toBeUndefined();
       expect(body.user).toEqual({ id: 'u1' });
+    });
+
+    it('scopes cookies so a browser sends them to every endpoint that needs them', async () => {
+      const { controller } = await build(true);
+      const r = res();
+      await controller.login({ mobile: 'm', password: 'p' } as any, req(), r);
+      const opts = Object.fromEntries(r.cookie.mock.calls.map((c: any) => [c[0], c[2]]));
+      const covers = (cookiePath: string, url: string) => url === cookiePath || url.startsWith(cookiePath.endsWith('/') ? cookiePath : cookiePath + '/');
+
+      // Browsers only send a cookie when its Path is a prefix of the request path.
+      expect(covers(opts.loadify_refresh_token.path, '/api/v1/auth/refresh')).toBe(true);
+      expect(covers(opts.loadify_refresh_token.path, '/api/v1/auth/logout')).toBe(true);
+      expect(covers(opts.loadify_refresh_token.path, '/api/v1/shipments')).toBe(false);
+      expect(covers(opts.loadify_access_token.path, '/api/v1/shipments')).toBe(true);
+      expect(covers(opts.loadify_csrf.path, '/api/v1/auth/refresh')).toBe(true);
+
+      // Refresh is CSRF-checked and happens after the access cookie expires, so the CSRF cookie must outlive it.
+      expect(opts.loadify_csrf.maxAge).toBeGreaterThanOrEqual(opts.loadify_refresh_token.maxAge);
+      expect(opts.loadify_csrf.maxAge).toBeGreaterThan(opts.loadify_access_token.maxAge);
     });
 
     it('refreshes from the cookie when the CSRF token matches', async () => {
@@ -111,6 +130,12 @@ describe('AuthController', () => {
       expect(r.clearCookie.mock.calls.map((c: any) => c[0]).sort()).toEqual(
         ['loadify_access_token', 'loadify_csrf', 'loadify_refresh_token'],
       );
+      // clearCookie only works when Path matches the one used at set-time.
+      const login = res();
+      await controller.login({ mobile: 'm', password: 'p' } as any, req(), login);
+      const setPaths = Object.fromEntries(login.cookie.mock.calls.map((c: any) => [c[0], c[2].path]));
+      const clearPaths = Object.fromEntries(r.clearCookie.mock.calls.map((c: any) => [c[0], c[1].path]));
+      expect(clearPaths).toEqual(setPaths);
     });
   });
 

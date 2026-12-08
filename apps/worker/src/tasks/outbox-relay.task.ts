@@ -2,12 +2,15 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { NotificationQueueService } from '../queue/notification-queue.service.js';
-import { tryAdvisoryLock } from '../common/advisory-lock.js';
+import { withAdvisoryLock } from '../common/advisory-lock.js';
+
 @Injectable()
 export class OutboxRelayTask {
   private readonly logger = new Logger(OutboxRelayTask.name);
   private static readonly BATCH_SIZE = 50;
   private static readonly MAX_RETRIES = 5;
+  // A claim older than this is assumed orphaned by a crashed worker and is retried.
+  private static readonly STALE_CLAIM_MS = 5 * 60 * 1000;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -16,13 +19,23 @@ export class OutboxRelayTask {
 
   @Cron(CronExpression.EVERY_5_SECONDS)
   async processOutbox(): Promise<{ processed: number; failed: number }> {
-    const release = await tryAdvisoryLock(this.prisma, 'outbox-relay');
-    if (!release) return { processed: 0, failed: 0 };
+    const locked = await withAdvisoryLock(this.prisma, 'outbox-relay', () => this.relayBatch());
+    return locked.ran ? locked.value : { processed: 0, failed: 0 };
+  }
 
+  private async relayBatch(): Promise<{ processed: number; failed: number }> {
     let processed = 0;
     let failed = 0;
 
     try {
+      await this.prisma.outboxEvent.updateMany({
+        where: {
+          status: 'PROCESSING',
+          updatedAt: { lt: new Date(Date.now() - OutboxRelayTask.STALE_CLAIM_MS) },
+        },
+        data: { status: 'PENDING' },
+      });
+
       const pendingEvents = await this.prisma.outboxEvent.findMany({
         where: {
           status: 'PENDING',
@@ -71,8 +84,6 @@ export class OutboxRelayTask {
       }
     } catch (err) {
       this.logger.error(`Outbox relay batch error: ${(err as Error).message}`);
-    } finally {
-      await release();
     }
 
     return { processed, failed };

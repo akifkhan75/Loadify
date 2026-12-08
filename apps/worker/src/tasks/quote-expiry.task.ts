@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { tryAdvisoryLock } from '../common/advisory-lock.js';
+import { withAdvisoryLock } from '../common/advisory-lock.js';
 
 @Injectable()
 export class QuoteExpiryTask {
@@ -11,9 +11,11 @@ export class QuoteExpiryTask {
 
   @Cron(CronExpression.EVERY_MINUTE)
   async handleExpiredQuotes(): Promise<{ processedCount: number }> {
-    const release = await tryAdvisoryLock(this.prisma, 'quote-expiry');
-    if (!release) return { processedCount: 0 };
+    const locked = await withAdvisoryLock(this.prisma, 'quote-expiry', () => this.findExpiredQuotes());
+    return locked.ran ? locked.value : { processedCount: 0 };
+  }
 
+  private async findExpiredQuotes(): Promise<{ processedCount: number }> {
     const now = new Date();
     try {
       // Find quotes that have expired
@@ -39,8 +41,6 @@ export class QuoteExpiryTask {
     } catch (error) {
       this.logger.error(`Error processing expired quotes: ${(error as Error).message}`);
       return { processedCount: 0 };
-    } finally {
-      await release();
     }
   }
 }

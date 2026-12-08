@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { tryAdvisoryLock } from '../common/advisory-lock.js';
+import { withAdvisoryLock } from '../common/advisory-lock.js';
 
 @Injectable()
 export class SessionCleanupTask {
@@ -11,9 +11,11 @@ export class SessionCleanupTask {
 
   @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
   async cleanupExpiredSessions(retentionDays = 30): Promise<{ deletedCount: number }> {
-    const release = await tryAdvisoryLock(this.prisma, 'session-cleanup');
-    if (!release) return { deletedCount: 0 };
+    const locked = await withAdvisoryLock(this.prisma, 'session-cleanup', () => this.deleteExpiredSessions(retentionDays));
+    return locked.ran ? locked.value : { deletedCount: 0 };
+  }
 
+  private async deleteExpiredSessions(retentionDays: number): Promise<{ deletedCount: number }> {
     const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
     try {
       const result = await this.prisma.session.deleteMany({
@@ -33,8 +35,6 @@ export class SessionCleanupTask {
     } catch (error) {
       this.logger.error(`Error cleaning up expired sessions: ${(error as Error).message}`);
       return { deletedCount: 0 };
-    } finally {
-      await release();
     }
   }
 }

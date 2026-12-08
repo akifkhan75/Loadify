@@ -1,34 +1,38 @@
 import { PrismaService } from '../prisma/prisma.service.js';
 
+export type LockedResult<T> = { ran: true; value: T } | { ran: false };
+
 /**
- * PostgreSQL advisory lock wrapper for cron task deduplication.
- * Each task gets a unique int64 lock ID (derived from a hash).
- * Only one worker instance can hold the lock at a time.
+ * Runs `work` only if this instance wins a PostgreSQL advisory lock for `taskName`.
  *
- * Usage:
- *   const release = await tryAdvisoryLock(prisma, 'offer-timeout');
- *   if (!release) return; // another instance is running this task
- *   try { ... } finally { await release(); }
+ * The lock is a transaction-level lock (`pg_try_advisory_xact_lock`) taken inside an
+ * interactive transaction, so acquisition and release happen on the same pooled
+ * connection and Postgres releases it automatically on commit, rollback or crash.
+ * (A session-level lock released through a second pooled query can unlock on the
+ * wrong connection and stay held forever.)
+ *
+ * `work` runs on the regular pool; the transaction only pins the lock. It must
+ * finish within `timeoutMs`, otherwise the transaction (and lock) is aborted.
  */
-export async function tryAdvisoryLock(
+export async function withAdvisoryLock<T>(
   prisma: PrismaService,
   taskName: string,
-): Promise<(() => Promise<void>) | null> {
+  work: () => Promise<T>,
+  timeoutMs = 10 * 60 * 1000,
+): Promise<LockedResult<T>> {
   const lockId = hashToInt32(taskName);
 
-  const [result] = await prisma.$queryRawUnsafe<{ pg_try_advisory_lock: boolean }[]>(
-    `SELECT pg_try_advisory_lock($1)`,
-    lockId,
+  return prisma.$transaction(
+    async (tx) => {
+      const rows = await tx.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(${lockId}::bigint) AS locked`;
+      if (!rows?.[0]?.locked) return { ran: false } as const;
+      return { ran: true, value: await work() } as const;
+    },
+    { timeout: timeoutMs, maxWait: 5000 },
   );
-
-  if (!result?.pg_try_advisory_lock) return null;
-
-  return async () => {
-    await prisma.$queryRawUnsafe(`SELECT pg_advisory_unlock($1)`, lockId);
-  };
 }
 
-function hashToInt32(s: string): number {
+export function hashToInt32(s: string): number {
   let hash = 0;
   for (let i = 0; i < s.length; i++) {
     hash = ((hash << 5) - hash + s.charCodeAt(i)) | 0;

@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { OfferTimeoutTask } from './offer-timeout.task.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { mockAdvisoryLock } from '../testing/lock-mock.js';
 import { OfferStatus } from '@prisma/client';
 
 describe('OfferTimeoutTask', () => {
@@ -13,6 +14,8 @@ describe('OfferTimeoutTask', () => {
         updateMany: vi.fn(),
       },
     };
+
+    mockAdvisoryLock(prisma);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -59,5 +62,10 @@ describe('OfferTimeoutTask', () => {
     const result = await task.handleTimedOutOffers(15);
 
     expect(result.expiredCount).toBe(0);
+  });
+
+  it('does nothing when the advisory lock is held elsewhere', async () => {
+    mockAdvisoryLock(prisma, false);
+    expect(await task.handleTimedOutOffers()).toEqual({ expiredCount: 0 });
   });
 });

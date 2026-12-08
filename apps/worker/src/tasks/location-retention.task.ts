@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { tryAdvisoryLock } from '../common/advisory-lock.js';
+import { withAdvisoryLock } from '../common/advisory-lock.js';
 
 /**
  * Prunes old LocationEvent rows to prevent unbounded table growth.
@@ -24,9 +24,11 @@ export class LocationRetentionTask {
 
   @Cron(CronExpression.EVERY_DAY_AT_1AM)
   async pruneOldLocationEvents(): Promise<{ deletedCount: number }> {
-    const release = await tryAdvisoryLock(this.prisma, 'location-retention');
-    if (!release) return { deletedCount: 0 };
+    const locked = await withAdvisoryLock(this.prisma, 'location-retention', () => this.prune());
+    return locked.ran ? locked.value : { deletedCount: 0 };
+  }
 
+  private async prune(): Promise<{ deletedCount: number }> {
     const cutoff = new Date(Date.now() - LocationRetentionTask.RETENTION_DAYS * 24 * 60 * 60 * 1000);
     let totalDeleted = 0;
 
@@ -63,8 +65,6 @@ export class LocationRetentionTask {
     } catch (error) {
       this.logger.error(`Error pruning location events: ${(error as Error).message}`);
       return { deletedCount: totalDeleted };
-    } finally {
-      await release();
     }
   }
 }

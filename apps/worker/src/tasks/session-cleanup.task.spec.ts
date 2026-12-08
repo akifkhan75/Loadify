@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { SessionCleanupTask } from './session-cleanup.task.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { mockAdvisoryLock } from '../testing/lock-mock.js';
 
 describe('SessionCleanupTask', () => {
   let task: SessionCleanupTask;
@@ -12,6 +13,8 @@ describe('SessionCleanupTask', () => {
         deleteMany: vi.fn(),
       },
     };
+
+    mockAdvisoryLock(prisma);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -55,5 +58,10 @@ describe('SessionCleanupTask', () => {
     const result = await task.cleanupExpiredSessions(30);
 
     expect(result.deletedCount).toBe(0);
+  });
+
+  it('does nothing when the advisory lock is held elsewhere', async () => {
+    mockAdvisoryLock(prisma, false);
+    expect(await task.cleanupExpiredSessions()).toEqual({ deletedCount: 0 });
   });
 });

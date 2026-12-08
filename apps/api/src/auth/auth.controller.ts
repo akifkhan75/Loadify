@@ -26,7 +26,19 @@ import {
 } from './dto/auth-extra.dto.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
-import { ACCESS_COOKIE, CSRF_COOKIE, REFRESH_COOKIE, assertCsrf, readCookie } from '../common/auth/cookies.js';
+import {
+  ACCESS_COOKIE,
+  ACCESS_COOKIE_PATH,
+  ACCESS_MAX_AGE_MS,
+  CSRF_COOKIE,
+  CSRF_COOKIE_PATH,
+  CSRF_MAX_AGE_MS,
+  REFRESH_COOKIE,
+  REFRESH_COOKIE_PATH,
+  REFRESH_MAX_AGE_MS,
+  assertCsrf,
+  readCookie,
+} from '../common/auth/cookies.js';
 
 const COOKIE_AUTH_ENABLED = process.env.COOKIE_AUTH_ENABLED === 'true';
 const COOKIE_DOMAIN = process.env.COOKIE_DOMAIN;
@@ -51,18 +63,18 @@ export class AuthController {
       httpOnly: true,
       secure: IS_PRODUCTION,
       sameSite: 'strict' as const,
-      path: '/api',
+      path: ACCESS_COOKIE_PATH,
       ...(COOKIE_DOMAIN ? { domain: COOKIE_DOMAIN } : {}),
     };
 
     res.cookie(ACCESS_COOKIE, result.access_token, {
       ...cookieOpts,
-      maxAge: 15 * 60 * 1000, // 15 min
+      maxAge: ACCESS_MAX_AGE_MS,
     });
     res.cookie(REFRESH_COOKIE, result.refresh_token, {
       ...cookieOpts,
-      path: '/api/v1/auth/refresh',
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+      path: REFRESH_COOKIE_PATH,
+      maxAge: REFRESH_MAX_AGE_MS,
     });
 
     // Double-submit CSRF token (not httpOnly so JS can read it)
@@ -71,8 +83,8 @@ export class AuthController {
       httpOnly: false,
       secure: IS_PRODUCTION,
       sameSite: 'strict',
-      path: '/',
-      maxAge: 15 * 60 * 1000,
+      path: CSRF_COOKIE_PATH,
+      maxAge: CSRF_MAX_AGE_MS,
     });
   }
 
@@ -111,9 +123,9 @@ export class AuthController {
   async logout(@Body() dto: OptionalRefreshTokenDto, @Req() req: any, @Res() res: any) {
     await this.authService.logout(this.refreshTokenFrom(dto, req) as string);
     if (COOKIE_AUTH_ENABLED) {
-      res.clearCookie(ACCESS_COOKIE, { path: '/api' });
-      res.clearCookie(REFRESH_COOKIE, { path: '/api/v1/auth/refresh' });
-      res.clearCookie(CSRF_COOKIE, { path: '/' });
+      res.clearCookie(ACCESS_COOKIE, { path: ACCESS_COOKIE_PATH });
+      res.clearCookie(REFRESH_COOKIE, { path: REFRESH_COOKIE_PATH });
+      res.clearCookie(CSRF_COOKIE, { path: CSRF_COOKIE_PATH });
     }
     return res.json({ message: 'Logged out successfully' });
   }

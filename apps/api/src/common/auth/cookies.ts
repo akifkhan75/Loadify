@@ -6,6 +6,15 @@ export const REFRESH_COOKIE = 'loadify_refresh_token';
 export const CSRF_COOKIE = 'loadify_csrf';
 export const CSRF_HEADER = 'x-csrf-token';
 
+export const ACCESS_COOKIE_PATH = '/api';
+// Scoped to the auth routes that consume it (refresh and logout), not the whole API.
+export const REFRESH_COOKIE_PATH = '/api/v1/auth';
+export const CSRF_COOKIE_PATH = '/';
+export const ACCESS_MAX_AGE_MS = 15 * 60 * 1000;
+export const REFRESH_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+// Must outlive the access cookie: refresh is CSRF-checked and happens after the access token expires.
+export const CSRF_MAX_AGE_MS = REFRESH_MAX_AGE_MS;
+
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 export function cookieAuthEnabled(): boolean {
