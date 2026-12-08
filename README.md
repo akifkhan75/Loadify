@@ -20,6 +20,7 @@ This pack is the implementation source of truth for the existing 20–30% develo
 4. Review `IMPLEMENTATION-AUDIT.md` and `IMPLEMENTATION-PLAN.md` produced by the agent.
 5. Implement one phase at a time using the matching prompt in `prompts/phases/`.
 6. Require the completion report described in `docs/ENGINEERING_STANDARDS.md`.
+7. Close Partial/Pending security gaps using [docs/PARTIAL_PENDING_ROADMAP.md](docs/PARTIAL_PENDING_ROADMAP.md) (Waves A–F).
 
 ## Phase sequence
 P00 Audit; P01 Foundation/CI; P02 Monorepo/API skeleton; P03 Identity/organizations/driver verification; P04 vehicles/service areas/cargo; P05 shipment creation/pricing/scheduling; P06 matching/offers/counter-offers; P07 booking lifecycle/notifications; P08 tracking/proof of delivery; P09 cash/online payments/ledger/payouts; P10 business portal/dispatch/bulk jobs; P11 AI assistant; P12 support/admin/disputes/analytics; P13 hardening/Pakistan pilot; P14 internationalization/country expansion.

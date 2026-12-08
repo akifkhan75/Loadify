@@ -8,6 +8,7 @@ import * as argon2 from 'argon2';
 vi.mock('argon2', () => ({
   hash: vi.fn(),
   verify: vi.fn(),
+  argon2id: 2,
 }));
 
 vi.mock('crypto', async () => {
@@ -33,13 +34,21 @@ describe('AuthService', () => {
     role: 'USER',
     firstName: 'Ali',
     lastName: 'Khan',
+    failedLoginCount: 0,
+    lockedUntil: null,
+    mfaEnabled: false,
+    mobileVerified: false,
   };
+
+  const hashToken = (token: string) =>
+    require('crypto').createHash('sha256').update(token).digest('hex');
 
   beforeEach(async () => {
     prisma = {
       account: {
         findUnique: vi.fn(),
         create: vi.fn(),
+        update: vi.fn(),
       },
       userProfile: { create: vi.fn() },
       driverProfile: { create: vi.fn() },
@@ -48,7 +57,19 @@ describe('AuthService', () => {
         update: vi.fn(),
         updateMany: vi.fn(),
         findUnique: vi.fn(),
+        findMany: vi.fn(),
+        findFirst: vi.fn(),
       },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
+      otpChallenge: {
+        create: vi.fn(),
+        findFirst: vi.fn(),
+        update: vi.fn(),
+      },
+      $transaction: vi.fn(async (ops: any) => {
+        if (Array.isArray(ops)) return Promise.all(ops);
+        return ops(prisma);
+      }),
     };
 
     jwtService = { sign: vi.fn().mockReturnValue('mock_access_token') };
@@ -208,12 +229,12 @@ describe('AuthService', () => {
 
   describe('logout', () => {
     it('should revoke the refresh token session', async () => {
-      prisma.session.update.mockResolvedValue({});
+      prisma.session.updateMany.mockResolvedValue({ count: 1 });
 
       await service.logout('some_refresh_token');
 
-      expect(prisma.session.update).toHaveBeenCalledWith({
-        where: { refreshToken: 'some_refresh_token' },
+      expect(prisma.session.updateMany).toHaveBeenCalledWith({
+        where: { refreshToken: hashToken('some_refresh_token') },
         data: { isRevoked: true },
       });
     });
@@ -225,7 +246,7 @@ describe('AuthService', () => {
     const validSession = {
       id: 'sess-1',
       accountId: 'acc-1',
-      refreshToken: 'valid_rt',
+      refreshToken: hashToken('valid_rt'),
       isRevoked: false,
       expiresAt: new Date(Date.now() + 86400000), // +1 day
       account: mockAccount,
@@ -238,6 +259,11 @@ describe('AuthService', () => {
 
       const result = await service.refreshToken('valid_rt');
 
+      expect(prisma.session.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { refreshToken: hashToken('valid_rt') },
+        }),
+      );
       // Old session must be revoked
       expect(prisma.session.update).toHaveBeenCalledWith({
         where: { id: 'sess-1' },
@@ -284,3 +310,4 @@ describe('AuthService', () => {
     });
   });
 });
+

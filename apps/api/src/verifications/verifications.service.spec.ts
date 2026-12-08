@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { VerificationsService } from './verifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { StorageService } from '../storage/storage.service.js';
 import { NotFoundException, BadRequestException } from '@nestjs/common';
 import { DocumentType, VerificationStatus } from '@prisma/client';
 
@@ -23,6 +24,7 @@ describe('VerificationsService', () => {
       providers: [
         VerificationsService,
         { provide: PrismaService, useValue: prisma },
+        { provide: StorageService, useValue: { getAllowedHosts: () => [] } },
       ],
     }).compile();
 

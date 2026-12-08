@@ -1,24 +1,26 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { DocumentType, VerificationStatus } from '@prisma/client';
+import { assertSafeExternalUrl } from '../common/security/url-safety.js';
+import { StorageService } from '../storage/storage.service.js';
 
 @Injectable()
 export class VerificationsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private storage: StorageService,
+  ) {}
 
   async submitDocument(userId: string, documentType: DocumentType, fileUrl: string) {
     if (!fileUrl || typeof fileUrl !== 'string') {
       throw new BadRequestException('File URL is required');
     }
 
-    const trimmed = fileUrl.trim();
-    const isHttp = /^https?:\/\/[a-zA-Z0-9-._~:/?#[\]@!$&'()*+,;=]+$/i.test(trimmed);
-    const isDataUri = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed);
-    const isStoragePath = /^\/(uploads|storage|documents)\/[a-zA-Z0-9_\-./]+$/i.test(trimmed);
-
-    if (!isHttp && !isDataUri && !isStoragePath) {
-      throw new BadRequestException('Invalid document file URL or scheme');
-    }
+    const allowedHosts = this.storage.getAllowedHosts();
+    const trimmed = assertSafeExternalUrl(
+      fileUrl,
+      allowedHosts.length > 0 ? allowedHosts : undefined,
+    );
 
     return this.prisma.verificationDocument.create({
       data: {
@@ -37,7 +39,12 @@ export class VerificationsService {
     });
   }
 
-  async reviewDocument(adminId: string, documentId: string, status: VerificationStatus, reason?: string) {
+  async reviewDocument(
+    adminId: string,
+    documentId: string,
+    status: VerificationStatus,
+    reason?: string,
+  ) {
     const doc = await this.prisma.verificationDocument.findUnique({ where: { id: documentId } });
     if (!doc) throw new NotFoundException('Document not found');
 

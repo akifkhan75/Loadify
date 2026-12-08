@@ -5,14 +5,23 @@ import { Injectable } from '@nestjs/common';
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor() {
+    const secret = process.env.JWT_SECRET;
+    if (!secret) {
+      throw new Error('JWT_SECRET is required');
+    }
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: process.env.JWT_SECRET || 'secretKey',
+      secretOrKey: secret,
     });
   }
 
   async validate(payload: any) {
-    return { id: payload.sub, mobile: payload.mobile, role: payload.role };
+    return {
+      id: payload.sub,
+      mobile: payload.mobile,
+      role: payload.role,
+      mfaVerified: payload.mfaVerified !== false,
+    };
   }
 }

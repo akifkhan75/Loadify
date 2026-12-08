@@ -1,4 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Queue, Worker, type Job } from 'bullmq';
+import IORedis from 'ioredis';
 
 export type NotificationChannel = 'PUSH' | 'SMS' | 'EMAIL' | 'WEBHOOK';
 
@@ -24,12 +26,65 @@ export interface DeadLetterRecord {
   reason: string;
 }
 
+type JobPayload = {
+  idempotencyKey: string;
+  recipientId: string;
+  channel: NotificationChannel;
+  title: string;
+  body: string;
+  data?: Record<string, any>;
+  maxAttempts?: number;
+};
+
 @Injectable()
-export class NotificationQueueService {
+export class NotificationQueueService implements OnModuleDestroy {
   private readonly logger = new Logger(NotificationQueueService.name);
   private queue: Map<string, NotificationJob> = new Map();
   private processedKeys: Set<string> = new Set();
   private deadLetterQueue: Map<string, DeadLetterRecord> = new Map();
+  private bullQueue: Queue | null = null;
+  private bullWorker: Worker | null = null;
+  private redis: IORedis | null = null;
+  private useBull = false;
+
+  constructor() {
+    const redisUrl = process.env.REDIS_URL;
+    if (redisUrl) {
+      try {
+        this.redis = new IORedis(redisUrl, { maxRetriesPerRequest: null });
+        this.bullQueue = new Queue('notifications', { connection: this.redis });
+        this.bullWorker = new Worker(
+          'notifications',
+          async (job: Job<JobPayload>) => {
+            await this.dispatch(job.data);
+            this.processedKeys.add(job.data.idempotencyKey);
+          },
+          { connection: this.redis },
+        );
+        this.useBull = true;
+        this.logger.log('Notification queue using BullMQ + Redis');
+      } catch (err) {
+        this.logger.warn(
+          `BullMQ init failed, falling back to in-memory queue: ${(err as Error).message}`,
+        );
+        this.useBull = false;
+      }
+    } else {
+      this.logger.warn('REDIS_URL not set — using in-memory notification queue');
+    }
+  }
+
+  async onModuleDestroy() {
+    await this.bullWorker?.close();
+    await this.bullQueue?.close();
+    this.redis?.disconnect();
+  }
+
+  private async dispatch(jobInput: JobPayload) {
+    this.logger.log(
+      `[${jobInput.channel}] Dispatched to ${jobInput.recipientId}: "${jobInput.title}"`,
+    );
+  }
 
   async enqueue(jobInput: {
     idempotencyKey: string;
@@ -40,10 +95,18 @@ export class NotificationQueueService {
     data?: Record<string, any>;
     maxAttempts?: number;
   }): Promise<{ accepted: boolean; jobId?: string; message: string }> {
-    // Check idempotency
     if (this.processedKeys.has(jobInput.idempotencyKey)) {
       this.logger.debug(`Deduplicated notification with idempotencyKey: ${jobInput.idempotencyKey}`);
       return { accepted: false, message: 'Already processed (idempotent)' };
+    }
+
+    if (this.useBull && this.bullQueue) {
+      const job = await this.bullQueue.add('notify', jobInput, {
+        jobId: jobInput.idempotencyKey,
+        attempts: jobInput.maxAttempts ?? 3,
+        removeOnComplete: true,
+      });
+      return { accepted: true, jobId: String(job.id), message: 'Enqueued successfully' };
     }
 
     const jobId = `job-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
@@ -62,7 +125,9 @@ export class NotificationQueueService {
     };
 
     this.queue.set(jobId, job);
-    this.logger.log(`Enqueued notification job ${jobId} for recipient ${jobInput.recipientId} via ${jobInput.channel}`);
+    this.logger.log(
+      `Enqueued notification job ${jobId} for recipient ${jobInput.recipientId} via ${jobInput.channel}`,
+    );
     return { accepted: true, jobId, message: 'Enqueued successfully' };
   }
 
@@ -81,8 +146,7 @@ export class NotificationQueueService {
         throw new Error('Simulated delivery network failure');
       }
 
-      // Simulate channel dispatch
-      this.logger.log(`[${job.channel}] Dispatched to ${job.recipientId}: "${job.title}"`);
+      await this.dispatch(job);
       job.status = 'COMPLETED';
       this.processedKeys.add(job.idempotencyKey);
       this.queue.delete(jobId);
@@ -99,18 +163,23 @@ export class NotificationQueueService {
           reason: errorMessage,
         });
         this.queue.delete(jobId);
-        this.logger.error(`Job ${jobId} exceeded max attempts (${job.maxAttempts}) and was moved to Dead Letter Queue: ${errorMessage}`);
+        this.logger.error(
+          `Job ${jobId} exceeded max attempts (${job.maxAttempts}) and was moved to Dead Letter Queue: ${errorMessage}`,
+        );
       } else {
         job.status = 'FAILED';
-        this.logger.warn(`Job ${jobId} attempt ${job.attempts}/${job.maxAttempts} failed: ${errorMessage}. Will retry.`);
+        this.logger.warn(
+          `Job ${jobId} attempt ${job.attempts}/${job.maxAttempts} failed: ${errorMessage}. Will retry.`,
+        );
       }
-
       return job;
     }
   }
 
   getPendingJobs(): NotificationJob[] {
-    return Array.from(this.queue.values()).filter((j) => j.status === 'PENDING' || j.status === 'FAILED');
+    return Array.from(this.queue.values()).filter(
+      (j) => j.status === 'PENDING' || j.status === 'FAILED',
+    );
   }
 
   getDeadLetterQueue(): DeadLetterRecord[] {
@@ -122,6 +191,7 @@ export class NotificationQueueService {
     if (!record) return false;
 
     this.deadLetterQueue.delete(jobId);
+    this.processedKeys.delete(record.job.idempotencyKey);
     record.job.status = 'PENDING';
     record.job.attempts = 0;
     record.job.lastError = undefined;

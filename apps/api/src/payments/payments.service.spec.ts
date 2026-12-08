@@ -9,7 +9,7 @@ describe('PaymentsService', () => {
   let service: PaymentsService;
   let prisma: Record<string, any>;
 
-  const WEBHOOK_SECRET = 'whsec_loadify_test_secret_pakistan_2026';
+  const WEBHOOK_SECRET = 'ci-test-webhook-secret-value';
 
   const mockUserProfile = { id: 'up-1', accountId: 'acc-user-1' };
   const mockDriverProfile = { id: 'dp-1', accountId: 'acc-driver-1' };
@@ -38,6 +38,8 @@ describe('PaymentsService', () => {
   let txMock: Record<string, any>;
 
   beforeEach(async () => {
+    process.env.WEBHOOK_SECRET = WEBHOOK_SECRET;
+
     txMock = {
       payment: { update: vi.fn() },
       ledgerEntry: { create: vi.fn() },
@@ -57,6 +59,7 @@ describe('PaymentsService', () => {
         update: vi.fn(),
       },
       ledgerEntry: { findMany: vi.fn() },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
       $transaction: vi.fn((cb: (tx: any) => Promise<any>) => cb(txMock)),
     };
 

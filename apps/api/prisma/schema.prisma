@@ -71,10 +71,18 @@ enum OrgRole {
 model Account {
   id        String   @id @default(uuid())
   mobile    String   @unique
-  password  String
+  password  String?
   role      Role     @default(USER)
   firstName String?
   lastName  String?
+  email     String?  @unique
+  mobileVerified Boolean @default(false)
+  failedLoginCount Int @default(0)
+  lockedUntil DateTime?
+  mfaEnabled Boolean @default(false)
+  mfaSecret  String?
+  oauthProvider String?
+  oauthSubject  String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -86,6 +94,7 @@ model Account {
   verificationDocs VerificationDocument[]
   reviewedDocs   VerificationDocument[] @relation("ReviewedDocuments")
   auditLogs      AuditLog[]
+  otpChallenges  OtpChallenge[]
 
   vehicles         Vehicle[] @relation("VehicleOwner")
   reviewedVehicles VehicleDocument[] @relation("ReviewedVehicleDocs")
@@ -98,7 +107,39 @@ model Account {
   reviewsGiven     Review[] @relation("ReviewsGiven")
   reviewsReceived  Review[] @relation("ReviewsReceived")
 
+  @@unique([oauthProvider, oauthSubject])
   @@index([mobile])
+}
+
+model OtpChallenge {
+  id        String   @id @default(uuid())
+  accountId String?
+  account   Account? @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  mobile    String
+  purpose   String   // VERIFY_MOBILE | RESET_PASSWORD | LOGIN
+  codeHash  String
+  expiresAt DateTime
+  consumedAt DateTime?
+  attempts  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([mobile, purpose])
+}
+
+model IdempotencyRecord {
+  id             String   @id @default(uuid())
+  key            String
+  accountId      String?
+  method         String
+  path           String
+  requestHash    String?
+  responseStatus Int
+  responseBody   Json
+  createdAt      DateTime @default(now())
+  expiresAt      DateTime
+
+  @@unique([key, method, path, accountId])
+  @@index([expiresAt])
 }
 
 model UserProfile {

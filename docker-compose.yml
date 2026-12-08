@@ -103,9 +103,25 @@ services:
     networks:
       - loadify-network
 
+  minio:
+    image: minio/minio:latest
+    container_name: loadify-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${STORAGE_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${STORAGE_SECRET_KEY:-minioadmin}
+    ports:
+      - '9000:9000'
+      - '9001:9001'
+    volumes:
+      - minio_data:/data
+    networks:
+      - loadify-network
+
 volumes:
   postgres_data:
   redis_data:
+  minio_data:
 
 networks:
   loadify-network:

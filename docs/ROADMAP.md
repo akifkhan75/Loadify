@@ -2,6 +2,8 @@
 
 Phases are ordered by dependency, not fixed calendar estimates. Do not start all phases in parallel. Each phase ends with a demo, automated checks, and documented known gaps.
 
+Gap-closure for Partial/Pending security and foundation items (logging, auth hardening, uploads, RBAC, MFA, providers) is tracked in [PARTIAL_PENDING_ROADMAP.md](./PARTIAL_PENDING_ROADMAP.md).
+
 ## Phase 0 — Repository audit and baseline
 - Map screens, routes, navigation, state, APIs, models, mock data and current features.
 - Identify working/partial/mocked/missing/blocked functionality.
