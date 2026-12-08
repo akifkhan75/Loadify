@@ -1,5 +1,6 @@
 import { Controller, Get, Post, Body, Param, UseGuards } from '@nestjs/common';
 import { Role } from '@prisma/client';
+import { RespondToRequestDto } from './dto/driver.dto.js';
 import { DriverService } from './driver.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../common/guards/roles.guard.js';
@@ -18,7 +19,7 @@ export class DriverController {
   }
 
   @Post('requests/:requestId/respond')
-  async respondToRequest(@Param('requestId') requestId: string, @Body() body: { response: string, newTime?: string }) {
+  async respondToRequest(@Param('requestId') requestId: string, @Body() body: RespondToRequestDto) {
     return this.driverService.respondToRequest(requestId, body.response, body.newTime);
   }
 }

@@ -1,4 +1,5 @@
 import { Controller, Get, Post, Body, UseGuards } from '@nestjs/common';
+import { CreateServiceAreaDto } from './dto/service-area.dto.js';
 import { ServiceAreasService } from './service-areas.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../common/guards/roles.guard.js';
@@ -19,7 +20,7 @@ export class ServiceAreasController {
   @UseGuards(JwtAuthGuard, RolesGuard, AdminIpAllowlistGuard, MfaGuard)
   @Roles(Role.ADMIN)
   @Post()
-  async createServiceArea(@Body() body: { name: string; polygon?: any }) {
+  async createServiceArea(@Body() body: CreateServiceAreaDto) {
     return this.serviceAreasService.createServiceArea(body.name, body.polygon);
   }
 }

@@ -1,4 +1,5 @@
 import { Controller, Get, Post, Body, Param, UseGuards } from '@nestjs/common';
+import { SendMessageDto } from './dto/chat.dto.js';
 import { ChatService } from './chat.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
@@ -14,7 +15,7 @@ export class ChatController {
   }
 
   @Post(':chatId/message')
-  async sendMessage(@Param('chatId') chatId: string, @CurrentUser() user: any, @Body() body: { text: string }) {
+  async sendMessage(@Param('chatId') chatId: string, @CurrentUser() user: any, @Body() body: SendMessageDto) {
     return this.chatService.sendMessage(chatId, user.id, body.text);
   }
 }

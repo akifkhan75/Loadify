@@ -80,7 +80,7 @@ export declare class LoadifyApiClient {
     parseBookingPrompt(prompt: string): Promise<any>;
     createCase(payload: {
         shipmentId?: string;
-        type: 'DAMAGE' | 'DELAY' | 'PAYMENT' | 'OTHER';
+        type: 'DISPUTE' | 'LOST_CARGO' | 'DAMAGED_CARGO' | 'GENERAL';
         subject: string;
         description: string;
         evidenceUrl?: string;

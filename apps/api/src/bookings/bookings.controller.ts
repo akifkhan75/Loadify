@@ -1,8 +1,8 @@
 import { Controller, Post, Get, Param, Body, UseGuards } from '@nestjs/common';
+import { TransitionBookingDto } from './dto/booking.dto.js';
 import { BookingsService } from './bookings.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
-import { ShipmentStatus } from '@prisma/client';
 
 @UseGuards(JwtAuthGuard)
 @Controller('v1/bookings')
@@ -13,7 +13,7 @@ export class BookingsController {
   async transition(
     @CurrentUser() user: any,
     @Param('id') id: string,
-    @Body() body: { status: ShipmentStatus, reason?: string }
+    @Body() body: TransitionBookingDto
   ) {
     return this.bookingsService.transition(id, user.id, user.role, body.status, body.reason);
   }

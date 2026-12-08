@@ -250,7 +250,7 @@ export class LoadifyApiClient {
 
   async createCase(payload: {
     shipmentId?: string;
-    type: 'DAMAGE' | 'DELAY' | 'PAYMENT' | 'OTHER';
+    type: 'DISPUTE' | 'LOST_CARGO' | 'DAMAGED_CARGO' | 'GENERAL';
     subject: string;
     description: string;
     evidenceUrl?: string;

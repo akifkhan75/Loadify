@@ -9,7 +9,8 @@ import { MfaGuard } from '../common/guards/mfa.guard.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import { RequirePermissions } from '../common/decorators/permissions.decorator.js';
 import { Permissions } from '../common/permissions/permissions.js';
-import { PaymentMethod, Role } from '@prisma/client';
+import { Role } from '@prisma/client';
+import { CashCollectDto, CreatePaymentIntentDto } from './dto/payment.dto.js';
 
 
 @Controller('v1/payments')
@@ -20,7 +21,7 @@ export class PaymentsController {
   @Post('intent')
   async createIntent(
     @CurrentUser() user: any,
-    @Body() body: { shipmentId: string; method: PaymentMethod; amount?: number }
+    @Body() body: CreatePaymentIntentDto
   ) {
     return this.paymentsService.createPaymentIntent(user.id, body.shipmentId, body.method, body.amount);
   }
@@ -47,7 +48,7 @@ export class PaymentsController {
   @Post('cash-collect')
   async collectCash(
     @CurrentUser() user: any,
-    @Body() body: { shipmentId: string }
+    @Body() body: CashCollectDto
   ) {
     return this.paymentsService.recordCashCollection(body.shipmentId, user.id);
   }

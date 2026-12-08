@@ -1,4 +1,5 @@
 import { Controller, Post, Body, Param, UseGuards, Get } from '@nestjs/common';
+import { CreateShipmentDto, SaveLocationDto } from './dto/shipment.dto.js';
 import { ShipmentsService } from './shipments.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
@@ -9,8 +10,9 @@ export class ShipmentsController {
   constructor(private readonly shipmentsService: ShipmentsService) {}
 
   @Post()
-  async createShipment(@CurrentUser() user: any, @Body() body: any) {
-    return this.shipmentsService.createShipment(user.id, body);
+  async createShipment(@CurrentUser() user: any, @Body() body: CreateShipmentDto) {
+    const { scheduledPickupTime, ...rest } = body;
+    return this.shipmentsService.createShipment(user.id, { ...rest, pickupTime: rest.pickupTime ?? scheduledPickupTime });
   }
 
   @Post(':id/quote')
@@ -24,7 +26,7 @@ export class ShipmentsController {
   }
 
   @Post('locations')
-  async saveLocation(@CurrentUser() user: any, @Body() body: any) {
+  async saveLocation(@CurrentUser() user: any, @Body() body: SaveLocationDto) {
     return this.shipmentsService.saveLocation(user.id, body);
   }
 }

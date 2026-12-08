@@ -1,4 +1,5 @@
 import { Controller, Post, Get, Param, Body, UseGuards } from '@nestjs/common';
+import { CreateRecurringTemplateDto, UploadShipmentsCsvDto } from './dto/business.dto.js';
 import { BusinessService } from './business.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
@@ -12,7 +13,7 @@ export class BusinessController {
   async uploadCsv(
     @Param('orgId') orgId: string,
     @CurrentUser() user: any,
-    @Body() body: { rows: any[] }
+    @Body() body: UploadShipmentsCsvDto
   ) {
     return this.businessService.uploadShipmentsCsv(orgId, user.id, body.rows);
   }
@@ -29,7 +30,7 @@ export class BusinessController {
   async createRecurring(
     @Param('orgId') orgId: string,
     @CurrentUser() user: any,
-    @Body() body: { cronExpression: string; payloadTemplate: any }
+    @Body() body: CreateRecurringTemplateDto
   ) {
     return this.businessService.createRecurringTemplate(orgId, user.id, body.cronExpression, body.payloadTemplate);
   }

@@ -1,4 +1,5 @@
 import { Controller, Get, Post, Patch, Param, Body, UseGuards } from '@nestjs/common';
+import { CreateCountryDto, UpdateCountryDto } from './dto/country.dto.js';
 import { CountriesService } from './countries.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
@@ -23,7 +24,7 @@ export class CountriesController {
   @Post()
   async createCountry(
     @CurrentUser() user: any,
-    @Body() body: any
+    @Body() body: CreateCountryDto
   ) {
     return this.countriesService.createCountry(user.id, user.role, body);
   }
@@ -33,7 +34,7 @@ export class CountriesController {
   async updateCountry(
     @Param('id') id: string,
     @CurrentUser() user: any,
-    @Body() body: any
+    @Body() body: UpdateCountryDto
   ) {
     return this.countriesService.updateCountry(user.id, user.role, id, body);
   }

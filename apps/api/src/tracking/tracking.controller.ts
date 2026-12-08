@@ -1,4 +1,5 @@
 import { Controller, Get, Post, Param, Body, UseGuards } from '@nestjs/common';
+import { ProofOfDeliveryDto, ProofOfPickupDto } from './dto/proof.dto.js';
 import { TrackingService } from './tracking.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
@@ -17,17 +18,19 @@ export class TrackingController {
   async submitProofOfPickup(
     @CurrentUser() user: any,
     @Param('id') id: string,
-    @Body() body: any
+    @Body() body: ProofOfPickupDto
   ) {
-    return this.trackingService.submitProofOfPickup(user.id, id, body);
+    const { otpCode, ...rest } = body;
+    return this.trackingService.submitProofOfPickup(user.id, id, { ...rest, otpProvided: rest.otpProvided ?? otpCode });
   }
 
   @Post('shipment/:id/pod/delivery')
   async submitProofOfDelivery(
     @CurrentUser() user: any,
     @Param('id') id: string,
-    @Body() body: any
+    @Body() body: ProofOfDeliveryDto
   ) {
-    return this.trackingService.submitProofOfDelivery(user.id, id, body);
+    const { otpCode, ...rest } = body;
+    return this.trackingService.submitProofOfDelivery(user.id, id, { ...rest, otpProvided: rest.otpProvided ?? otpCode });
   }
 }

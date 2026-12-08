@@ -45,15 +45,15 @@ describe('AppController', () => {
 describe('thin controllers pass the authenticated identity, never a client-supplied one', () => {
   it('ai', async () => {
     const s = mock('parseBookingPrompt');
-    await new AiController(s).parseBooking(user, 'Lahore to Karachi');
+    await new AiController(s).parseBooking(user, { prompt: 'Lahore to Karachi' });
     expect(s.parseBookingPrompt).toHaveBeenCalledWith('u1', 'Lahore to Karachi');
   });
 
   it('business', async () => {
     const s = mock('uploadShipmentsCsv', 'getImportBatches', 'createRecurringTemplate', 'getRecurringTemplates', 'getOrgShipments');
     const c = new BusinessController(s);
-    await c.uploadCsv('o1', user, { rows: [1] });
-    expect(s.uploadShipmentsCsv).toHaveBeenCalledWith('o1', 'u1', [1]);
+    await c.uploadCsv('o1', user, { rows: [{ a: 1 }] as any });
+    expect(s.uploadShipmentsCsv).toHaveBeenCalledWith('o1', 'u1', [{ a: 1 }]);
     await c.getImports('o1', user);
     expect(s.getImportBatches).toHaveBeenCalledWith('o1', 'u1');
     await c.createRecurring('o1', user, { cronExpression: '* * * * *', payloadTemplate: { a: 1 } });
@@ -88,9 +88,9 @@ describe('thin controllers pass the authenticated identity, never a client-suppl
     await c.getActiveCountries();
     await c.getCountryByCode('PK');
     expect(s.getCountryByCode).toHaveBeenCalledWith('PK');
-    await c.createCountry({ id: 'adm', role: 'ADMIN' }, { code: 'PK' });
+    await c.createCountry({ id: 'adm', role: 'ADMIN' }, { code: 'PK' } as any);
     expect(s.createCountry).toHaveBeenCalledWith('adm', 'ADMIN', { code: 'PK' });
-    await c.updateCountry('c1', { id: 'adm', role: 'ADMIN' }, { x: 1 });
+    await c.updateCountry('c1', { id: 'adm', role: 'ADMIN' }, { x: 1 } as any);
     expect(s.updateCountry).toHaveBeenCalledWith('adm', 'ADMIN', 'c1', { x: 1 });
     for (const m of ['createCountry', 'updateCountry']) {
       expect(guardNames(CountriesController, m)).toEqual(['JwtAuthGuard', 'AdminIpAllowlistGuard', 'MfaGuard']);
@@ -114,7 +114,9 @@ describe('thin controllers pass the authenticated identity, never a client-suppl
     await c.getDriverOffers(user);
     expect(s.getDriverOffers).toHaveBeenCalledWith('u1');
     await c.driverCounterOffer(user, 'o1', { amount: 5, terms: 't' });
-    expect(s.driverCounterOffer).toHaveBeenCalledWith('u1', 'o1', 5, 't');
+    expect(s.driverCounterOffer).toHaveBeenCalledWith('u1', 'o1', 5, 't', undefined);
+    await c.driverCounterOffer(user, 'o1', { amount: 5, proposedSchedule: '2030-01-01T10:00:00Z' });
+    expect(s.driverCounterOffer).toHaveBeenLastCalledWith('u1', 'o1', 5, undefined, new Date('2030-01-01T10:00:00Z'));
     await c.driverAcceptOffer(user, 'o1');
     expect(s.driverAcceptOffer).toHaveBeenCalledWith('u1', 'o1');
     await c.userAcceptOffer(user, 'o1');
@@ -145,13 +147,17 @@ describe('thin controllers pass the authenticated identity, never a client-suppl
   it('shipments', async () => {
     const s = mock('createShipment', 'requestQuote', 'confirmShipment', 'saveLocation');
     const c = new ShipmentsController(s);
-    await c.createShipment(user, { a: 1 });
-    expect(s.createShipment).toHaveBeenCalledWith('u1', { a: 1 });
+    await c.createShipment(user, { a: 1 } as any);
+    expect(s.createShipment).toHaveBeenCalledWith('u1', { a: 1, pickupTime: undefined });
+    await c.createShipment(user, { scheduledPickupTime: '2030-01-01T10:00:00Z' } as any);
+    expect(s.createShipment).toHaveBeenLastCalledWith('u1', { pickupTime: '2030-01-01T10:00:00Z' });
+    await c.createShipment(user, { pickupTime: 'A', scheduledPickupTime: 'B' } as any);
+    expect(s.createShipment).toHaveBeenLastCalledWith('u1', { pickupTime: 'A' });
     await c.requestQuote(user, 's1');
     expect(s.requestQuote).toHaveBeenCalledWith('u1', 's1');
     await c.confirmShipment(user, 's1');
     expect(s.confirmShipment).toHaveBeenCalledWith('u1', 's1');
-    await c.saveLocation(user, { lat: 1 });
+    await c.saveLocation(user, { lat: 1 } as any);
     expect(s.saveLocation).toHaveBeenCalledWith('u1', { lat: 1 });
   });
 
@@ -173,12 +179,17 @@ describe('thin controllers pass the authenticated identity, never a client-suppl
     expect(s.submitProofOfPickup).toHaveBeenCalledWith('u1', 's1', { otpProvided: '1' });
     await c.submitProofOfDelivery(user, 's1', { otpProvided: '2' });
     expect(s.submitProofOfDelivery).toHaveBeenCalledWith('u1', 's1', { otpProvided: '2' });
+    // the mobile app / api-client send `otpCode`
+    await c.submitProofOfDelivery(user, 's1', { otpCode: '9999', notes: 'n' });
+    expect(s.submitProofOfDelivery).toHaveBeenLastCalledWith('u1', 's1', { notes: 'n', otpProvided: '9999' });
+    await c.submitProofOfPickup(user, 's1', { otpCode: '8888' });
+    expect(s.submitProofOfPickup).toHaveBeenLastCalledWith('u1', 's1', { otpProvided: '8888' });
   });
 
   it('vehicles: admin approval is fully guarded', async () => {
     const s = mock('createVehicle', 'getMyVehicles', 'uploadDocument', 'approveVehicle');
     const c = new VehiclesController(s);
-    await c.createVehicle(user, { make: 'x' });
+    await c.createVehicle(user, { make: 'x' } as any);
     expect(s.createVehicle).toHaveBeenCalledWith('u1', { make: 'x' });
     await c.getMyVehicles(user);
     expect(s.getMyVehicles).toHaveBeenCalledWith('u1');

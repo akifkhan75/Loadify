@@ -1,10 +1,10 @@
 import { Controller, Post, Get, Patch, Param, Body, UseGuards } from '@nestjs/common';
+import { CreateReviewDto, CreateSupportCaseDto, ModerateReviewDto, UpdateSupportCaseDto } from './dto/support.dto.js';
 import { SupportService } from './support.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { MfaGuard } from '../common/guards/mfa.guard.js';
 import { AdminIpAllowlistGuard } from '../common/guards/admin-ip.guard.js';
-import { SupportCaseType, SupportCaseStatus } from '@prisma/client';
 
 @Controller('v1/support')
 @UseGuards(JwtAuthGuard)
@@ -14,7 +14,7 @@ export class SupportController {
   @Post('cases')
   async createCase(
     @CurrentUser() user: any,
-    @Body() body: { shipmentId?: string; type: SupportCaseType; subject: string; description: string; evidenceUrl?: string }
+    @Body() body: CreateSupportCaseDto
   ) {
     return this.supportService.createCase(user.id, body);
   }
@@ -29,7 +29,7 @@ export class SupportController {
   async updateCase(
     @Param('id') caseId: string,
     @CurrentUser() user: any,
-    @Body() body: { status?: SupportCaseStatus; resolution?: string }
+    @Body() body: UpdateSupportCaseDto
   ) {
     return this.supportService.updateCase(user.id, user.role, caseId, body);
   }
@@ -37,7 +37,7 @@ export class SupportController {
   @Post('reviews')
   async createReview(
     @CurrentUser() user: any,
-    @Body() body: { shipmentId: string; revieweeId: string; rating: number; comment?: string }
+    @Body() body: CreateReviewDto
   ) {
     return this.supportService.createReview(user.id, body);
   }
@@ -47,7 +47,7 @@ export class SupportController {
   async moderateReview(
     @Param('id') reviewId: string,
     @CurrentUser() user: any,
-    @Body() body: { isModerated: boolean; moderationReason: string }
+    @Body() body: ModerateReviewDto
   ) {
     return this.supportService.moderateReview(user.id, user.role, reviewId, body);
   }

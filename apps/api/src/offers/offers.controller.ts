@@ -1,4 +1,5 @@
 import { Controller, Get, Post, Param, Body, UseGuards } from '@nestjs/common';
+import { DriverCounterOfferDto } from './dto/offer.dto.js';
 import { OffersService } from './offers.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
@@ -17,9 +18,15 @@ export class OffersController {
   async driverCounterOffer(
     @CurrentUser() user: any,
     @Param('id') id: string,
-    @Body() body: { amount: number; terms?: string }
+    @Body() body: DriverCounterOfferDto
   ) {
-    return this.offersService.driverCounterOffer(user.id, id, body.amount, body.terms);
+    return this.offersService.driverCounterOffer(
+      user.id,
+      id,
+      body.amount,
+      body.terms,
+      body.proposedSchedule ? new Date(body.proposedSchedule) : undefined,
+    );
   }
 
   @Post(':id/driver-accept')

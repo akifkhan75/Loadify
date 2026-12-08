@@ -1,4 +1,5 @@
 import { Controller, Post, Get, Body, Param, UseGuards } from '@nestjs/common';
+import { CreateVehicleDto, UploadVehicleDocumentDto } from './dto/vehicle.dto.js';
 import { VehiclesService } from './vehicles.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../common/guards/roles.guard.js';
@@ -6,7 +7,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import { MfaGuard } from '../common/guards/mfa.guard.js';
 import { AdminIpAllowlistGuard } from '../common/guards/admin-ip.guard.js';
-import { Role, DocumentType } from '@prisma/client';
+import { Role } from '@prisma/client';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('v1/vehicles')
@@ -14,7 +15,7 @@ export class VehiclesController {
   constructor(private readonly vehiclesService: VehiclesService) {}
 
   @Post()
-  async createVehicle(@CurrentUser() user: any, @Body() body: any) {
+  async createVehicle(@CurrentUser() user: any, @Body() body: CreateVehicleDto) {
     return this.vehiclesService.createVehicle(user.id, body);
   }
 
@@ -27,7 +28,7 @@ export class VehiclesController {
   async uploadDocument(
     @CurrentUser() user: any,
     @Param('id') id: string,
-    @Body() body: { type: DocumentType; fileUrl: string; expiresAt: string },
+    @Body() body: UploadVehicleDocumentDto,
   ) {
     return this.vehiclesService.uploadDocument(user.id, id, body.type, body.fileUrl, new Date(body.expiresAt));
   }

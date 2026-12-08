@@ -1,4 +1,5 @@
 import { Controller, Post, Body, UseGuards } from '@nestjs/common';
+import { ParseBookingDto } from './dto/ai.dto.js';
 import { AiService } from './ai.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
@@ -11,8 +12,8 @@ export class AiController {
   @Post('parse-booking')
   async parseBooking(
     @CurrentUser() user: any,
-    @Body('prompt') prompt: string
+    @Body() body: ParseBookingDto
   ) {
-    return this.aiService.parseBookingPrompt(user.id, prompt);
+    return this.aiService.parseBookingPrompt(user.id, body.prompt);
   }
 }
