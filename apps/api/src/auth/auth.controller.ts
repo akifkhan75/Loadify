@@ -8,9 +8,12 @@ import {
   HttpCode,
   HttpStatus,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import { Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
+import * as crypto from 'crypto';
 import { AuthService } from './auth.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
@@ -25,6 +28,10 @@ import {
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 
+const COOKIE_AUTH_ENABLED = process.env.COOKIE_AUTH_ENABLED === 'true';
+const COOKIE_DOMAIN = process.env.COOKIE_DOMAIN;
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+
 @Controller('v1/auth')
 @Throttle({ auth: { limit: 20, ttl: 60000 } })
 export class AuthController {
@@ -32,34 +39,82 @@ export class AuthController {
 
   private meta(req: any) {
     return {
-      ipAddress:
-        (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() || req.ip,
+      ipAddress: req.ip,
       deviceInfo: (req.headers['user-agent'] as string | undefined)?.slice(0, 255),
     };
   }
 
+  private setTokenCookies(res: Response, result: { access_token: string; refresh_token: string }) {
+    if (!COOKIE_AUTH_ENABLED) return;
+
+    const cookieOpts = {
+      httpOnly: true,
+      secure: IS_PRODUCTION,
+      sameSite: 'strict' as const,
+      path: '/api',
+      ...(COOKIE_DOMAIN ? { domain: COOKIE_DOMAIN } : {}),
+    };
+
+    res.cookie('loadify_access_token', result.access_token, {
+      ...cookieOpts,
+      maxAge: 15 * 60 * 1000, // 15 min
+    });
+    res.cookie('loadify_refresh_token', result.refresh_token, {
+      ...cookieOpts,
+      path: '/api/v1/auth/refresh',
+      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+    });
+
+    // Double-submit CSRF token (not httpOnly so JS can read it)
+    const csrf = crypto.randomBytes(32).toString('hex');
+    res.cookie('loadify_csrf', csrf, {
+      httpOnly: false,
+      secure: IS_PRODUCTION,
+      sameSite: 'strict',
+      path: '/',
+      maxAge: 15 * 60 * 1000,
+    });
+  }
+
+  private sendAuthResponse(res: Response, result: any) {
+    if (COOKIE_AUTH_ENABLED) {
+      this.setTokenCookies(res, result);
+      const { access_token: _a, refresh_token: _r, ...safe } = result;
+      return res.json(safe);
+    }
+    return res.json(result);
+  }
+
   @Post('register')
-  async register(@Body() dto: RegisterDto, @Req() req: any) {
-    return this.authService.register(dto, this.meta(req));
+  async register(@Body() dto: RegisterDto, @Req() req: any, @Res() res: Response) {
+    const result = await this.authService.register(dto, this.meta(req));
+    return this.sendAuthResponse(res, result);
   }
 
   @HttpCode(HttpStatus.OK)
   @Post('login')
-  async login(@Body() dto: LoginDto, @Req() req: any) {
-    return this.authService.login(dto, this.meta(req));
+  async login(@Body() dto: LoginDto, @Req() req: any, @Res() res: Response) {
+    const result = await this.authService.login(dto, this.meta(req));
+    return this.sendAuthResponse(res, result);
   }
 
   @HttpCode(HttpStatus.OK)
   @Post('logout')
-  async logout(@Body() dto: RefreshTokenDto) {
+  async logout(@Body() dto: RefreshTokenDto, @Res() res: Response) {
     await this.authService.logout(dto.refreshToken);
-    return { message: 'Logged out successfully' };
+    if (COOKIE_AUTH_ENABLED) {
+      res.clearCookie('loadify_access_token', { path: '/api' });
+      res.clearCookie('loadify_refresh_token', { path: '/api/v1/auth/refresh' });
+      res.clearCookie('loadify_csrf', { path: '/' });
+    }
+    return res.json({ message: 'Logged out successfully' });
   }
 
   @HttpCode(HttpStatus.OK)
   @Post('refresh')
-  async refresh(@Body() dto: RefreshTokenDto, @Req() req: any) {
-    return this.authService.refreshToken(dto.refreshToken, this.meta(req));
+  async refresh(@Body() dto: RefreshTokenDto, @Req() req: any, @Res() res: Response) {
+    const result = await this.authService.refreshToken(dto.refreshToken, this.meta(req));
+    return this.sendAuthResponse(res, result);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -116,20 +171,20 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
   @Post('mfa/verify')
-  async verifyMfa(@CurrentUser() user: any, @Body() dto: MfaTokenDto, @Req() req: any) {
-    return this.authService.verifyMfaLogin(user.id, dto.token, this.meta(req));
+  async verifyMfa(@CurrentUser() user: any, @Body() dto: MfaTokenDto, @Req() req: any, @Res() res: Response) {
+    const result = await this.authService.verifyMfaLogin(user.id, dto.token, this.meta(req));
+    return this.sendAuthResponse(res, result);
   }
 
   @Post('oauth')
-  async oauth(@Body() dto: OAuthLoginDto, @Req() req: any) {
-    // Verify the idToken cryptographically before trusting any claims.
-    // This prevents account takeover via forged subject/email.
+  async oauth(@Body() dto: OAuthLoginDto, @Req() req: any, @Res() res: Response) {
     const verified = await this.authService.verifyOAuthIdToken(dto.provider, dto.idToken);
-    return this.authService.oauthLogin(
+    const result = await this.authService.oauthLogin(
       dto.provider,
       verified.subject,
       { email: verified.email, firstName: dto.firstName, lastName: dto.lastName },
       this.meta(req),
     );
+    return this.sendAuthResponse(res, result);
   }
 }

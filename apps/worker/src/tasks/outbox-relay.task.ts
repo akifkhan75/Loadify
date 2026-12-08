@@ -2,18 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { NotificationQueueService } from '../queue/notification-queue.service.js';
-
-/**
- * Outbox relay: polls OutboxEvent rows written transactionally by the API
- * and dispatches them to the appropriate handler (notification queue, etc.).
- *
- * This closes the gap where BookingsService writes outbox events but nothing
- * ever reads or processes them.
- *
- * Uses optimistic claim (PENDING → PROCESSING with conditional update) to be
- * safe under multiple worker instances, though a proper distributed lock
- * (e.g. pg advisory lock or Redis SETNX) is recommended for production.
- */
+import { tryAdvisoryLock } from '../common/advisory-lock.js';
 @Injectable()
 export class OutboxRelayTask {
   private readonly logger = new Logger(OutboxRelayTask.name);
@@ -27,11 +16,13 @@ export class OutboxRelayTask {
 
   @Cron(CronExpression.EVERY_5_SECONDS)
   async processOutbox(): Promise<{ processed: number; failed: number }> {
+    const release = await tryAdvisoryLock(this.prisma, 'outbox-relay');
+    if (!release) return { processed: 0, failed: 0 };
+
     let processed = 0;
     let failed = 0;
 
     try {
-      // Claim a batch of pending events using conditional update
       const pendingEvents = await this.prisma.outboxEvent.findMany({
         where: {
           status: 'PENDING',
@@ -80,6 +71,8 @@ export class OutboxRelayTask {
       }
     } catch (err) {
       this.logger.error(`Outbox relay batch error: ${(err as Error).message}`);
+    } finally {
+      await release();
     }
 
     return { processed, failed };

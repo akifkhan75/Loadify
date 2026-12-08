@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { RedisThrottlerStorage } from './common/throttler/redis-throttler.storage.js';
 import { LoggerModule } from 'nestjs-pino';
 import { ClassSerializerInterceptor } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -57,10 +58,13 @@ import { IdempotencyInterceptor } from './common/interceptors/idempotency.interc
             : undefined,
       },
     }),
-    ThrottlerModule.forRoot([
-      { name: 'default', ttl: 60000, limit: 100 },
-      { name: 'auth', ttl: 60000, limit: 20 },
-    ]),
+    ThrottlerModule.forRoot({
+      throttlers: [
+        { name: 'default', ttl: 60000, limit: 100 },
+        { name: 'auth', ttl: 60000, limit: 20 },
+      ],
+      storage: RedisThrottlerStorage,
+    }),
     AuthModule,
     PrismaModule,
     UsersModule,

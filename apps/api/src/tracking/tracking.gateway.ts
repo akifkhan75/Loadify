@@ -5,7 +5,9 @@ import {
   ConnectedSocket,
   WebSocketServer,
   OnGatewayConnection,
+  OnGatewayInit,
 } from '@nestjs/websockets';
+import { Logger } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 import { TrackingService } from './tracking.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -18,9 +20,28 @@ import * as jwt from 'jsonwebtoken';
       : ['http://localhost:3000', 'http://localhost:3001'],
   },
 })
-export class TrackingGateway implements OnGatewayConnection {
+export class TrackingGateway implements OnGatewayConnection, OnGatewayInit {
+  private readonly logger = new Logger(TrackingGateway.name);
+
   @WebSocketServer()
   server!: Server;
+
+  async afterInit(server: Server) {
+    // Wire socket.io Redis adapter for multi-instance WS fan-out
+    const redisUrl = process.env.REDIS_URL;
+    if (redisUrl) {
+      try {
+        const { createAdapter } = await import('@socket.io/redis-adapter');
+        const { default: IORedis } = await import('ioredis');
+        const pubClient = new IORedis(redisUrl);
+        const subClient = pubClient.duplicate();
+        server.adapter(createAdapter(pubClient, subClient));
+        this.logger.log('WebSocket gateway using Redis adapter for multi-instance fan-out');
+      } catch (err) {
+        this.logger.warn(`Redis adapter init failed, single-instance mode: ${(err as Error).message}`);
+      }
+    }
+  }
 
   constructor(
     private readonly trackingService: TrackingService,
