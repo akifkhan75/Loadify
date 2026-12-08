@@ -75,6 +75,8 @@ export class SupportService {
       throw new ForbiddenException('Reviewer or reviewee is not part of this shipment');
     }
 
+    if (reviewerId === data.revieweeId) throw new BadRequestException('Cannot review yourself');
+
     if (data.rating < 1 || data.rating > 5) throw new BadRequestException('Rating must be between 1 and 5');
 
     return this.prisma.review.create({

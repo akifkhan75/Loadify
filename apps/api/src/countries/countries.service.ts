@@ -9,9 +9,21 @@ export class CountriesService {
   async createCountry(adminId: string, role: Role, data: any) {
     if (role !== Role.ADMIN) throw new ForbiddenException('Only admins can configure countries');
     
-    return this.prisma.countryConfig.create({
+    const created = await this.prisma.countryConfig.create({
       data,
     });
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: adminId,
+        action: 'CREATE_COUNTRY_CONFIG',
+        entityId: created.id,
+        entityType: 'CountryConfig',
+        details: { code: created.code },
+      },
+    });
+
+    return created;
   }
 
   async updateCountry(adminId: string, role: Role, id: string, data: any) {

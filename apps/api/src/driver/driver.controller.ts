@@ -1,15 +1,20 @@
 import { Controller, Get, Post, Body, Param, UseGuards } from '@nestjs/common';
+import { Role } from '@prisma/client';
 import { DriverService } from './driver.service.js';
-import { AuthGuard } from '@nestjs/passport';
+import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
+import { RolesGuard } from '../common/guards/roles.guard.js';
+import { Roles } from '../common/decorators/roles.decorator.js';
+import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 
-@UseGuards(AuthGuard('jwt'))
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(Role.DRIVER)
 @Controller('v1/driver')
 export class DriverController {
   constructor(private readonly driverService: DriverService) {}
 
-  @Get('dashboard/:driverId')
-  async getDashboard(@Param('driverId') driverId: string) {
-    return this.driverService.getDashboard(driverId);
+  @Get('dashboard')
+  async getDashboard(@CurrentUser() user: any) {
+    return this.driverService.getDashboard(user.id);
   }
 
   @Post('requests/:requestId/respond')

@@ -47,13 +47,23 @@ export class BusinessService {
           throw new Error('Missing coordinate data');
         }
 
+        const pickupLat = parseFloat(row.pickupLat);
+        const pickupLng = parseFloat(row.pickupLng);
+        const dropoffLat = parseFloat(row.dropoffLat);
+        const dropoffLng = parseFloat(row.dropoffLng);
+        const validLat = (v: number) => Number.isFinite(v) && v >= -90 && v <= 90;
+        const validLng = (v: number) => Number.isFinite(v) && v >= -180 && v <= 180;
+        if (!validLat(pickupLat) || !validLat(dropoffLat) || !validLng(pickupLng) || !validLng(dropoffLng)) {
+          throw new Error('Invalid coordinate data');
+        }
+
         const shipment = await this.prisma.shipment.create({
           data: {
             userId: userProfile.id,
-            pickupLat: parseFloat(row.pickupLat),
-            pickupLng: parseFloat(row.pickupLng),
-            dropoffLat: parseFloat(row.dropoffLat),
-            dropoffLng: parseFloat(row.dropoffLng),
+            pickupLat,
+            pickupLng,
+            dropoffLat,
+            dropoffLng,
             status: 'PENDING',
           }
         });

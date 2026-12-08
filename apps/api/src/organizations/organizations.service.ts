@@ -64,6 +64,10 @@ export class OrganizationsService {
       throw new ForbiddenException('Only owners and admins can add members');
     }
 
+    if (role === OrgRole.OWNER && ownerMembership.role !== OrgRole.OWNER) {
+      throw new ForbiddenException('Only owners can grant the owner role');
+    }
+
     return this.prisma.organizationMembership.create({
       data: {
         organizationId: orgId,
