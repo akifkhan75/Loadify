@@ -16,7 +16,13 @@ export class OffersService {
     });
   }
 
-  async driverCounterOffer(accountId: string, offerId: string, amount: number, terms?: string) {
+  async driverCounterOffer(
+    accountId: string,
+    offerId: string,
+    amount: number,
+    terms?: string,
+    proposedSchedule?: Date,
+  ) {
     const driver = await this.prisma.driverProfile.findUnique({ where: { accountId } });
     if (!driver) throw new ForbiddenException();
 
@@ -34,8 +40,9 @@ export class OffersService {
           offerId,
           amount,
           terms,
+          proposedSchedule,
           proposedBy: Role.DRIVER,
-          expiresAt: new Date(Date.now() + 15 * 60000), // 15 mins expiry
+          expiresAt: new Date(Date.now() + 15 * 60000),
         }
       });
     });

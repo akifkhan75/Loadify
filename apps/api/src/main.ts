@@ -19,6 +19,15 @@ async function bootstrap() {
   });
   app.useLogger(app.get(Logger));
 
+  // Trust the first proxy hop so req.ip gives the real client IP.
+  // Set to the number of trusted proxies (1 for a single ALB/nginx/Cloudflare).
+  // PROXY_TRUST_HOPS=0 disables (direct access mode, the default).
+  const proxyHops = parseInt(process.env.PROXY_TRUST_HOPS || '0', 10);
+  if (proxyHops > 0) {
+    const httpAdapter = app.getHttpAdapter();
+    httpAdapter.getInstance().set('trust proxy', proxyHops);
+  }
+
   const requestIdMiddleware = new RequestIdMiddleware();
   app.use((req: any, res: any, next: any) => requestIdMiddleware.use(req, res, next));
 

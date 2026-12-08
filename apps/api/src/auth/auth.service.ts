@@ -24,6 +24,35 @@ const ARGON2_OPTS = {
 const LOCKOUT_THRESHOLD = 5;
 const LOCKOUT_MINUTES = 15;
 
+// AES-256-GCM encryption for MFA secrets at rest.
+// Set MFA_ENCRYPTION_KEY (hex-encoded 32-byte key) in env to enable.
+// Without it, secrets are stored as plaintext (dev-only).
+const MFA_KEY_HEX = process.env.MFA_ENCRYPTION_KEY;
+const MFA_ENC_PREFIX = 'enc:';
+
+function encryptMfaSecret(plainSecret: string): string {
+  if (!MFA_KEY_HEX) return plainSecret;
+  const key = Buffer.from(MFA_KEY_HEX, 'hex');
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plainSecret, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return MFA_ENC_PREFIX + Buffer.concat([iv, tag, encrypted]).toString('base64');
+}
+
+function decryptMfaSecret(stored: string): string {
+  if (!stored.startsWith(MFA_ENC_PREFIX)) return stored;
+  if (!MFA_KEY_HEX) throw new Error('MFA_ENCRYPTION_KEY required to decrypt MFA secrets');
+  const key = Buffer.from(MFA_KEY_HEX, 'hex');
+  const data = Buffer.from(stored.slice(MFA_ENC_PREFIX.length), 'base64');
+  const iv = data.subarray(0, 12);
+  const tag = data.subarray(12, 28);
+  const encrypted = data.subarray(28);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAuthTag(tag);
+  return decipher.update(encrypted) + decipher.final('utf8');
+}
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -317,9 +346,10 @@ export class AuthService {
       throw new ForbiddenException('MFA enrollment is required for ADMIN accounts');
     }
     const secret = crypto.randomBytes(20).toString('base64url');
+    const encryptedSecret = encryptMfaSecret(secret);
     await this.prisma.account.update({
       where: { id: accountId },
-      data: { mfaSecret: secret, mfaEnabled: false },
+      data: { mfaSecret: encryptedSecret, mfaEnabled: false },
     });
     return {
       secret,
@@ -330,7 +360,7 @@ export class AuthService {
   async verifyAndEnableMfa(accountId: string, token: string) {
     const account = await this.prisma.account.findUniqueOrThrow({ where: { id: accountId } });
     if (!account.mfaSecret) throw new BadRequestException('MFA not enrolled');
-    if (!this.verifyTotp(account.mfaSecret, token)) {
+    if (!this.verifyTotp(account.mfaSecret, token, accountId)) {
       throw new UnauthorizedException('Invalid MFA token');
     }
     await this.prisma.account.update({
@@ -350,7 +380,7 @@ export class AuthService {
     if (!account.mfaEnabled || !account.mfaSecret) {
       throw new BadRequestException('MFA is not enabled on this account');
     }
-    if (!this.verifyTotp(account.mfaSecret, token)) {
+    if (!this.verifyTotp(account.mfaSecret, token, accountId)) {
       throw new UnauthorizedException('Invalid MFA token');
     }
     // Issue a fresh token pair with mfaVerified=true
@@ -439,11 +469,24 @@ export class AuthService {
     return this.generateToken(user, meta);
   }
 
-  private verifyTotp(secretBase64Url: string, token: string, window = 1): boolean {
-    const secret = Buffer.from(secretBase64Url, 'base64url');
+  // Tracks the last TOTP counter used per account to prevent replay attacks.
+  // For multi-instance deployments, move this to Redis.
+  private lastTotpCounter = new Map<string, number>();
+
+  private verifyTotp(storedSecret: string, token: string, accountId?: string, window = 1): boolean {
+    const plainSecret = decryptMfaSecret(storedSecret);
+    const secret = Buffer.from(plainSecret, 'base64url');
     const counter = Math.floor(Date.now() / 1000 / 30);
     for (let w = -window; w <= window; w++) {
-      if (this.hotp(secret, counter + w) === token) return true;
+      const c = counter + w;
+      if (this.hotp(secret, c) === token) {
+        if (accountId) {
+          const lastUsed = this.lastTotpCounter.get(accountId);
+          if (lastUsed !== undefined && c <= lastUsed) return false;
+          this.lastTotpCounter.set(accountId, c);
+        }
+        return true;
+      }
     }
     return false;
   }

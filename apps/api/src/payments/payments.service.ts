@@ -256,7 +256,9 @@ export class PaymentsService {
     const payment = await this.prisma.payment.findUnique({ where: { shipmentId } });
     if (!payment) throw new NotFoundException('Payment not found');
     if (payment.method !== PaymentMethod.CASH) throw new BadRequestException('Not a cash payment');
-    if (payment.status === PaymentStatus.CAPTURED) throw new BadRequestException('Already captured');
+    if (payment.status !== PaymentStatus.PENDING) {
+      throw new BadRequestException(`Cash collection not allowed in status: ${payment.status}`);
+    }
 
     const shipment = await this.prisma.shipment.findUnique({ where: { id: shipmentId }, include: { driver: true } });
     if (!shipment || shipment.driver?.accountId !== driverAccountId) throw new BadRequestException('Unauthorized driver');
@@ -265,27 +267,57 @@ export class PaymentsService {
       throw new BadRequestException('Cash payment can only be collected after shipment is delivered');
     }
 
-    const commissionRate = await this.getCommissionRate(shipmentId);
+    return this.prisma.payment.update({
+      where: { id: payment.id },
+      data: { status: PaymentStatus.CASH_COLLECTED },
+    });
+  }
+
+  async reconcileCashPayment(paymentId: string) {
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      include: { shipment: { include: { driver: true } } },
+    });
+    if (!payment) throw new NotFoundException('Payment not found');
+    if (payment.method !== PaymentMethod.CASH) throw new BadRequestException('Not a cash payment');
+    if (payment.status !== PaymentStatus.CASH_COLLECTED) {
+      throw new BadRequestException(`Reconciliation requires CASH_COLLECTED status, got: ${payment.status}`);
+    }
+
+    const commissionRate = await this.getCommissionRate(payment.shipmentId);
+    const commission = Math.round(payment.amount * commissionRate);
+    const driverAccountId = payment.shipment?.driver?.accountId;
 
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.payment.update({
         where: { id: payment.id },
-        data: { status: PaymentStatus.CAPTURED }
+        data: { status: PaymentStatus.RECONCILED },
       });
-
-      const commission = Math.round(payment.amount * commissionRate);
 
       await tx.ledgerEntry.create({
         data: {
-          accountId: driverAccountId,
+          accountId: driverAccountId!,
           paymentId: payment.id,
           type: LedgerEntryType.COMMISSION,
           amount: -commission,
-          description: 'Platform commission deduction for cash job'
-        }
+          description: 'Platform commission deduction for cash job',
+        },
       });
 
       return updated;
+    });
+  }
+
+  async settleCashPayment(paymentId: string) {
+    const payment = await this.prisma.payment.findUnique({ where: { id: paymentId } });
+    if (!payment) throw new NotFoundException('Payment not found');
+    if (payment.status !== PaymentStatus.RECONCILED) {
+      throw new BadRequestException(`Settlement requires RECONCILED status, got: ${payment.status}`);
+    }
+
+    return this.prisma.payment.update({
+      where: { id: paymentId },
+      data: { status: PaymentStatus.SETTLED },
     });
   }
 

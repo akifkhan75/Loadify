@@ -227,17 +227,18 @@ model Offer {
 }
 
 model OfferVersion {
-  id          String   @id @default(uuid())
-  offerId     String
-  offer       Offer    @relation(fields: [offerId], references: [id], onDelete: Cascade)
-  amount      Int      // Minor units
-  currency    String   @default("PKR")
-  terms       String?
-  proposedBy  Role     // USER or DRIVER
-  expiresAt   DateTime
-  isAccepted  Boolean  @default(false)
-  
-  createdAt   DateTime @default(now())
+  id               String    @id @default(uuid())
+  offerId          String
+  offer            Offer     @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  amount           Int       // Minor units
+  currency         String    @default("PKR")
+  terms            String?
+  proposedBy       Role      // USER or DRIVER
+  proposedSchedule DateTime? // Counter-proposed pickup/delivery time (preserves original in Shipment)
+  expiresAt        DateTime
+  isAccepted       Boolean   @default(false)
+
+  createdAt        DateTime  @default(now())
 }
 
 model Chat {
@@ -539,7 +540,10 @@ enum PaymentMethod {
 enum PaymentStatus {
   PENDING
   AUTHORIZED
-  CAPTURED
+  CAPTURED          // Online payment confirmed by provider
+  CASH_COLLECTED    // Driver collected cash from customer (not yet reconciled)
+  RECONCILED        // Cash verified against driver ledger
+  SETTLED           // Platform settled with driver (payout completed)
   FAILED
   REFUNDED
 }

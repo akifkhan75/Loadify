@@ -41,6 +41,10 @@ local.properties
 .env.*.local
 !.env.example
 
+# Legacy artifacts — keep locally but not in repo
+*.zip
+server/
+
 # node.js
 #
 node_modules/

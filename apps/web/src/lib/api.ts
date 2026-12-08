@@ -1,17 +1,28 @@
 /**
  * Loadify Web API Client Wrapper
- * Configured with local storage session persistence and NestJS API endpoints.
+ *
+ * When NEXT_PUBLIC_USE_COOKIE_AUTH=true the business portal relies on
+ * httpOnly cookies set by the API's Set-Cookie header (requires the API
+ * to send SameSite=Strict, Secure, HttpOnly cookies and the CSRF double-
+ * submit token).  This prevents XSS from stealing the JWT.
+ *
+ * When cookie auth is disabled (default during development) the client
+ * falls back to localStorage for backwards compatibility.
  */
 
 import { LoadifyApiClient } from '@loadify/api-client';
+import { cookieAuthEnabled, readCsrfToken } from './auth-cookies.js';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api';
 
-// Create singleton API instance
 export const apiClient = new LoadifyApiClient(API_BASE_URL);
 
-// Helper to initialize token from browser storage on client side
+if (typeof window !== 'undefined' && cookieAuthEnabled()) {
+  apiClient.setCredentialsMode?.('include');
+}
+
 export function initAuthToken(): string | null {
+  if (cookieAuthEnabled()) return null;
   if (typeof window !== 'undefined') {
     const token = localStorage.getItem('loadify_auth_token');
     if (token) {
@@ -23,6 +34,7 @@ export function initAuthToken(): string | null {
 }
 
 export function saveAuthToken(token: string): void {
+  if (cookieAuthEnabled()) return;
   if (typeof window !== 'undefined') {
     localStorage.setItem('loadify_auth_token', token);
     apiClient.setAuthToken(token);
@@ -35,6 +47,12 @@ export function clearAuthToken(): void {
     localStorage.removeItem('loadify_active_org');
     apiClient.clearAuthToken();
   }
+}
+
+export function getCsrfHeaders(): Record<string, string> {
+  if (!cookieAuthEnabled()) return {};
+  const csrf = readCsrfToken();
+  return csrf ? { 'x-csrf-token': csrf } : {};
 }
 
 export function getActiveOrgId(): string | null {
