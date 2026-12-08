@@ -24,6 +24,9 @@ describe('PricingService', () => {
         upsert: vi.fn(),
         findUnique: vi.fn(),
       },
+      countryConfig: {
+        findFirst: vi.fn().mockResolvedValue({ currencyCode: 'PKR', taxRatePercent: 20 }),
+      },
     };
 
     const module: TestingModule = await Test.createTestingModule({

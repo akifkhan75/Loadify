@@ -52,6 +52,7 @@ describe('PaymentsService', () => {
         findUnique: vi.fn(),
         findFirst: vi.fn(),
         create: vi.fn(),
+        update: vi.fn(),
       },
       webhookEvent: {
         findUnique: vi.fn(),
@@ -339,15 +340,18 @@ describe('PaymentsService', () => {
       status: PaymentStatus.PENDING,
     };
 
-    it('should capture cash payment for delivered shipment', async () => {
+    it('should transition cash payment to CASH_COLLECTED for delivered shipment', async () => {
       prisma.payment.findUnique.mockResolvedValue(cashPayment);
       prisma.shipment.findUnique.mockResolvedValue(mockShipment);
-      txMock.payment.update.mockResolvedValue({ ...cashPayment, status: PaymentStatus.CAPTURED });
-      txMock.ledgerEntry.create.mockResolvedValue({});
+      prisma.payment.update.mockResolvedValue({ ...cashPayment, status: PaymentStatus.CASH_COLLECTED });
 
       const result = await service.recordCashCollection('ship-1', 'acc-driver-1');
 
-      expect(result.status).toBe(PaymentStatus.CAPTURED);
+      expect(result.status).toBe(PaymentStatus.CASH_COLLECTED);
+      expect(prisma.payment.update).toHaveBeenCalledWith({
+        where: { id: 'pay-1' },
+        data: { status: PaymentStatus.CASH_COLLECTED },
+      });
     });
 
     it('should reject cash collection before delivery (SEC-06)', async () => {
@@ -377,7 +381,18 @@ describe('PaymentsService', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
-    it('should reject double cash collection', async () => {
+    it('should reject collection if not in PENDING status', async () => {
+      prisma.payment.findUnique.mockResolvedValue({
+        ...cashPayment,
+        status: PaymentStatus.CASH_COLLECTED,
+      });
+
+      await expect(
+        service.recordCashCollection('ship-1', 'acc-driver-1'),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should reject CAPTURED status (already past collection)', async () => {
       prisma.payment.findUnique.mockResolvedValue({
         ...cashPayment,
         status: PaymentStatus.CAPTURED,
@@ -387,23 +402,44 @@ describe('PaymentsService', () => {
         service.recordCashCollection('ship-1', 'acc-driver-1'),
       ).rejects.toThrow(BadRequestException);
     });
+  });
 
-    it('should deduct 20% commission on cash collection', async () => {
-      prisma.payment.findUnique.mockResolvedValue(cashPayment);
-      prisma.shipment.findUnique.mockResolvedValue(mockShipment);
-      txMock.payment.update.mockResolvedValue({ ...cashPayment, status: PaymentStatus.CAPTURED });
+  describe('reconcileCashPayment', () => {
+    const collectedPayment = {
+      ...mockPayment,
+      method: PaymentMethod.CASH,
+      status: PaymentStatus.CASH_COLLECTED,
+      shipment: { ...mockShipment, driver: mockDriverProfile },
+    };
+
+    it('should transition to RECONCILED and create commission ledger entry', async () => {
+      prisma.payment.findUnique.mockResolvedValue(collectedPayment);
+      prisma.countryConfig = { findFirst: vi.fn().mockResolvedValue({ taxRatePercent: 20 }) };
+      txMock.payment.update.mockResolvedValue({ ...collectedPayment, status: PaymentStatus.RECONCILED });
       txMock.ledgerEntry.create.mockResolvedValue({});
 
-      await service.recordCashCollection('ship-1', 'acc-driver-1');
+      const result = await service.reconcileCashPayment('pay-1');
 
+      expect(result.status).toBe(PaymentStatus.RECONCILED);
       expect(txMock.ledgerEntry.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             type: LedgerEntryType.COMMISSION,
-            amount: -100000, // -20% of 500000
+            amount: -100000,
           }),
         }),
       );
+    });
+
+    it('should reject reconciliation from wrong status', async () => {
+      prisma.payment.findUnique.mockResolvedValue({
+        ...collectedPayment,
+        status: PaymentStatus.PENDING,
+      });
+
+      await expect(
+        service.reconcileCashPayment('pay-1'),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 

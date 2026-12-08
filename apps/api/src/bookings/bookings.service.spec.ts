@@ -24,7 +24,10 @@ describe('BookingsService', () => {
 
   beforeEach(async () => {
     txMock = {
-      shipment: { update: vi.fn() },
+      shipment: {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: vi.fn(),
+      },
       shipmentEvent: { create: vi.fn() },
       outboxEvent: { create: vi.fn() },
     };
@@ -54,13 +57,17 @@ describe('BookingsService', () => {
   describe('transition — state machine', () => {
     it('should allow ACCEPTED → DISPATCHED', async () => {
       prisma.shipment.findUnique.mockResolvedValue(baseShipment);
-      txMock.shipment.update.mockResolvedValue({ ...baseShipment, status: ShipmentStatus.DISPATCHED });
+      txMock.shipment.findUniqueOrThrow.mockResolvedValue({ ...baseShipment, status: ShipmentStatus.DISPATCHED });
       txMock.shipmentEvent.create.mockResolvedValue({});
       txMock.outboxEvent.create.mockResolvedValue({});
 
       const result = await service.transition('ship-1', 'acc-driver-1', Role.DRIVER, ShipmentStatus.DISPATCHED);
 
       expect(result.status).toBe(ShipmentStatus.DISPATCHED);
+      expect(txMock.shipment.updateMany).toHaveBeenCalledWith({
+        where: { id: 'ship-1', status: ShipmentStatus.ACCEPTED },
+        data: { status: ShipmentStatus.DISPATCHED },
+      });
       expect(txMock.shipmentEvent.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -75,7 +82,7 @@ describe('BookingsService', () => {
     it('should allow DISPATCHED → ARRIVED', async () => {
       const dispatched = { ...baseShipment, status: ShipmentStatus.DISPATCHED };
       prisma.shipment.findUnique.mockResolvedValue(dispatched);
-      txMock.shipment.update.mockResolvedValue({ ...dispatched, status: ShipmentStatus.ARRIVED });
+      txMock.shipment.findUniqueOrThrow.mockResolvedValue({ ...dispatched, status: ShipmentStatus.ARRIVED });
       txMock.shipmentEvent.create.mockResolvedValue({});
       txMock.outboxEvent.create.mockResolvedValue({});
 
@@ -86,7 +93,7 @@ describe('BookingsService', () => {
     it('should allow ARRIVED → LOADING', async () => {
       const arrived = { ...baseShipment, status: ShipmentStatus.ARRIVED };
       prisma.shipment.findUnique.mockResolvedValue(arrived);
-      txMock.shipment.update.mockResolvedValue({ ...arrived, status: ShipmentStatus.LOADING });
+      txMock.shipment.findUniqueOrThrow.mockResolvedValue({ ...arrived, status: ShipmentStatus.LOADING });
       txMock.shipmentEvent.create.mockResolvedValue({});
       txMock.outboxEvent.create.mockResolvedValue({});
 
@@ -97,7 +104,7 @@ describe('BookingsService', () => {
     it('should allow LOADING → IN_TRANSIT', async () => {
       const loading = { ...baseShipment, status: ShipmentStatus.LOADING };
       prisma.shipment.findUnique.mockResolvedValue(loading);
-      txMock.shipment.update.mockResolvedValue({ ...loading, status: ShipmentStatus.IN_TRANSIT });
+      txMock.shipment.findUniqueOrThrow.mockResolvedValue({ ...loading, status: ShipmentStatus.IN_TRANSIT });
       txMock.shipmentEvent.create.mockResolvedValue({});
       txMock.outboxEvent.create.mockResolvedValue({});
 
@@ -105,10 +112,10 @@ describe('BookingsService', () => {
       expect(result.status).toBe(ShipmentStatus.IN_TRANSIT);
     });
 
-    it('should allow IN_TRANSIT → DELIVERED', async () => {
-      const inTransit = { ...baseShipment, status: ShipmentStatus.IN_TRANSIT };
+    it('should allow IN_TRANSIT → DELIVERED with proof of delivery', async () => {
+      const inTransit = { ...baseShipment, status: ShipmentStatus.IN_TRANSIT, proofOfDelivery: { id: 'pod-1' } };
       prisma.shipment.findUnique.mockResolvedValue(inTransit);
-      txMock.shipment.update.mockResolvedValue({ ...inTransit, status: ShipmentStatus.DELIVERED });
+      txMock.shipment.findUniqueOrThrow.mockResolvedValue({ ...inTransit, status: ShipmentStatus.DELIVERED });
       txMock.shipmentEvent.create.mockResolvedValue({});
       txMock.outboxEvent.create.mockResolvedValue({});
 
@@ -116,9 +123,18 @@ describe('BookingsService', () => {
       expect(result.status).toBe(ShipmentStatus.DELIVERED);
     });
 
+    it('should reject DELIVERED without proof of delivery', async () => {
+      const inTransit = { ...baseShipment, status: ShipmentStatus.IN_TRANSIT, proofOfDelivery: null };
+      prisma.shipment.findUnique.mockResolvedValue(inTransit);
+
+      await expect(
+        service.transition('ship-1', 'acc-driver-1', Role.DRIVER, ShipmentStatus.DELIVERED),
+      ).rejects.toThrow(BadRequestException);
+    });
+
     it('should allow cancellation from ACCEPTED', async () => {
       prisma.shipment.findUnique.mockResolvedValue(baseShipment);
-      txMock.shipment.update.mockResolvedValue({ ...baseShipment, status: ShipmentStatus.CANCELLED });
+      txMock.shipment.findUniqueOrThrow.mockResolvedValue({ ...baseShipment, status: ShipmentStatus.CANCELLED });
       txMock.shipmentEvent.create.mockResolvedValue({});
       txMock.outboxEvent.create.mockResolvedValue({});
 
@@ -129,12 +145,21 @@ describe('BookingsService', () => {
     it('should allow FAILED from DISPATCHED', async () => {
       const dispatched = { ...baseShipment, status: ShipmentStatus.DISPATCHED };
       prisma.shipment.findUnique.mockResolvedValue(dispatched);
-      txMock.shipment.update.mockResolvedValue({ ...dispatched, status: ShipmentStatus.FAILED });
+      txMock.shipment.findUniqueOrThrow.mockResolvedValue({ ...dispatched, status: ShipmentStatus.FAILED });
       txMock.shipmentEvent.create.mockResolvedValue({});
       txMock.outboxEvent.create.mockResolvedValue({});
 
       const result = await service.transition('ship-1', 'acc-driver-1', Role.DRIVER, ShipmentStatus.FAILED);
       expect(result.status).toBe(ShipmentStatus.FAILED);
+    });
+
+    it('should detect concurrent status change via atomic updateMany', async () => {
+      prisma.shipment.findUnique.mockResolvedValue(baseShipment);
+      txMock.shipment.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.transition('ship-1', 'acc-driver-1', Role.DRIVER, ShipmentStatus.DISPATCHED),
+      ).rejects.toThrow('Booking status has changed concurrently');
     });
 
     // Illegal transitions
@@ -229,13 +254,21 @@ describe('BookingsService', () => {
 
     it('should allow the owning user to cancel', async () => {
       prisma.shipment.findUnique.mockResolvedValue(baseShipment);
-      txMock.shipment.update.mockResolvedValue({ ...baseShipment, status: ShipmentStatus.CANCELLED });
+      txMock.shipment.findUniqueOrThrow.mockResolvedValue({ ...baseShipment, status: ShipmentStatus.CANCELLED });
       txMock.shipmentEvent.create.mockResolvedValue({});
       txMock.outboxEvent.create.mockResolvedValue({});
 
       await expect(
         service.transition('ship-1', 'acc-user-1', Role.USER, ShipmentStatus.CANCELLED),
       ).resolves.toBeDefined();
+    });
+
+    it('should reject USER role from operational transitions (DISPATCHED)', async () => {
+      prisma.shipment.findUnique.mockResolvedValue(baseShipment);
+
+      await expect(
+        service.transition('ship-1', 'acc-user-1', Role.USER, ShipmentStatus.DISPATCHED),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 
@@ -244,7 +277,7 @@ describe('BookingsService', () => {
   describe('transition — outbox events', () => {
     it('should create an outbox notification for the counterpart', async () => {
       prisma.shipment.findUnique.mockResolvedValue(baseShipment);
-      txMock.shipment.update.mockResolvedValue({ ...baseShipment, status: ShipmentStatus.DISPATCHED });
+      txMock.shipment.findUniqueOrThrow.mockResolvedValue({ ...baseShipment, status: ShipmentStatus.DISPATCHED });
       txMock.shipmentEvent.create.mockResolvedValue({});
       txMock.outboxEvent.create.mockResolvedValue({});
 
@@ -266,7 +299,7 @@ describe('BookingsService', () => {
 
     it('should create outbox notification for driver when user acts', async () => {
       prisma.shipment.findUnique.mockResolvedValue(baseShipment);
-      txMock.shipment.update.mockResolvedValue({ ...baseShipment, status: ShipmentStatus.CANCELLED });
+      txMock.shipment.findUniqueOrThrow.mockResolvedValue({ ...baseShipment, status: ShipmentStatus.CANCELLED });
       txMock.shipmentEvent.create.mockResolvedValue({});
       txMock.outboxEvent.create.mockResolvedValue({});
 

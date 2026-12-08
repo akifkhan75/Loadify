@@ -11,11 +11,15 @@ describe('OffersService', () => {
   const mockDriver = { id: 'dp-1', accountId: 'acc-driver-1' };
   const mockUserProfile = { id: 'up-1', accountId: 'acc-user-1' };
 
+  const futureDate = new Date(Date.now() + 60 * 60 * 1000);
+  const pastDate = new Date(Date.now() - 60 * 60 * 1000);
+
   const mockOffer = {
     id: 'offer-1',
     shipmentId: 'ship-1',
     driverId: 'dp-1',
     status: OfferStatus.PENDING,
+    versions: [{ id: 'ov-1', expiresAt: futureDate }],
     shipment: {
       id: 'ship-1',
       userId: 'up-1',
@@ -28,7 +32,10 @@ describe('OffersService', () => {
 
   beforeEach(async () => {
     txMock = {
-      offer: { update: vi.fn() },
+      offer: {
+        update: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
       offerVersion: {
         create: vi.fn(),
         findFirst: vi.fn(),
@@ -154,14 +161,25 @@ describe('OffersService', () => {
   // ─── driverAcceptOffer ───────────────────────────────────────
 
   describe('driverAcceptOffer', () => {
-    it('should mark offer as ACCEPTED', async () => {
+    it('should atomically assign driver and accept offer', async () => {
       prisma.driverProfile.findUnique.mockResolvedValue(mockDriver);
       prisma.offer.findUnique.mockResolvedValue(mockOffer);
-      prisma.offer.update.mockResolvedValue({ ...mockOffer, status: OfferStatus.ACCEPTED });
+      txMock.shipment.updateMany.mockResolvedValue({ count: 1 });
+      txMock.offer.update.mockResolvedValue({});
+      txMock.offerVersion.update.mockResolvedValue({});
+      txMock.shipment.findUniqueOrThrow.mockResolvedValue({
+        ...mockOffer.shipment,
+        status: ShipmentStatus.ACCEPTED,
+        driverId: 'dp-1',
+      });
 
       const result = await service.driverAcceptOffer('acc-driver-1', 'offer-1');
 
-      expect(result.status).toBe(OfferStatus.ACCEPTED);
+      expect(result.status).toBe(ShipmentStatus.ACCEPTED);
+      expect(txMock.shipment.updateMany).toHaveBeenCalledWith({
+        where: { id: 'ship-1', status: ShipmentStatus.PENDING, driverId: null },
+        data: { status: ShipmentStatus.ACCEPTED, driverId: 'dp-1' },
+      });
     });
 
     it('should reject acceptance from non-owner driver', async () => {
@@ -171,6 +189,40 @@ describe('OffersService', () => {
       await expect(
         service.driverAcceptOffer('acc-other', 'offer-1'),
       ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('should reject if offer is already accepted', async () => {
+      prisma.driverProfile.findUnique.mockResolvedValue(mockDriver);
+      prisma.offer.findUnique.mockResolvedValue({
+        ...mockOffer,
+        status: OfferStatus.ACCEPTED,
+      });
+
+      await expect(
+        service.driverAcceptOffer('acc-driver-1', 'offer-1'),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should reject if offer version is expired', async () => {
+      prisma.driverProfile.findUnique.mockResolvedValue(mockDriver);
+      prisma.offer.findUnique.mockResolvedValue({
+        ...mockOffer,
+        versions: [{ id: 'ov-1', expiresAt: pastDate }],
+      });
+
+      await expect(
+        service.driverAcceptOffer('acc-driver-1', 'offer-1'),
+      ).rejects.toThrow('expired');
+    });
+
+    it('should reject concurrent acceptance (shipment already assigned)', async () => {
+      prisma.driverProfile.findUnique.mockResolvedValue(mockDriver);
+      prisma.offer.findUnique.mockResolvedValue(mockOffer);
+      txMock.shipment.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.driverAcceptOffer('acc-driver-1', 'offer-1'),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 
@@ -246,15 +298,75 @@ describe('OffersService', () => {
         driverId: 'dp-1',
       });
       txMock.offer.update.mockResolvedValue({});
-      txMock.offerVersion.findFirst.mockResolvedValue({ id: 'ov-latest' });
       txMock.offerVersion.update.mockResolvedValue({});
 
       await service.userAcceptOffer('acc-user-1', 'offer-1');
 
       expect(txMock.offerVersion.update).toHaveBeenCalledWith({
-        where: { id: 'ov-latest' },
+        where: { id: 'ov-1' },
         data: { isAccepted: true },
       });
+    });
+
+    it('should reject sibling offers upon acceptance', async () => {
+      prisma.userProfile.findUnique.mockResolvedValue(mockUserProfile);
+      prisma.offer.findUnique.mockResolvedValue(mockOffer);
+      txMock.shipment.updateMany.mockResolvedValue({ count: 1 });
+      txMock.shipment.findUniqueOrThrow.mockResolvedValue({
+        ...mockOffer.shipment,
+        status: ShipmentStatus.ACCEPTED,
+        driverId: 'dp-1',
+      });
+      txMock.offer.update.mockResolvedValue({});
+      txMock.offerVersion.update.mockResolvedValue({});
+
+      await service.userAcceptOffer('acc-user-1', 'offer-1');
+
+      expect(txMock.offer.updateMany).toHaveBeenCalledWith({
+        where: {
+          shipmentId: 'ship-1',
+          id: { not: 'offer-1' },
+          status: { in: [OfferStatus.PENDING, OfferStatus.COUNTERED] },
+        },
+        data: { status: OfferStatus.REJECTED },
+      });
+    });
+
+    it('should reject expired offer version', async () => {
+      prisma.userProfile.findUnique.mockResolvedValue(mockUserProfile);
+      const expiredOffer = {
+        ...mockOffer,
+        versions: [{ id: 'ov-expired', expiresAt: pastDate }],
+      };
+      prisma.offer.findUnique.mockResolvedValue(expiredOffer);
+
+      await expect(
+        service.userAcceptOffer('acc-user-1', 'offer-1'),
+      ).rejects.toThrow('expired');
+    });
+
+    it('should reject offer in non-actionable state (ACCEPTED)', async () => {
+      prisma.userProfile.findUnique.mockResolvedValue(mockUserProfile);
+      prisma.offer.findUnique.mockResolvedValue({
+        ...mockOffer,
+        status: OfferStatus.ACCEPTED,
+      });
+
+      await expect(
+        service.userAcceptOffer('acc-user-1', 'offer-1'),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should reject offer in non-actionable state (REJECTED)', async () => {
+      prisma.userProfile.findUnique.mockResolvedValue(mockUserProfile);
+      prisma.offer.findUnique.mockResolvedValue({
+        ...mockOffer,
+        status: OfferStatus.REJECTED,
+      });
+
+      await expect(
+        service.userAcceptOffer('acc-user-1', 'offer-1'),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 });
