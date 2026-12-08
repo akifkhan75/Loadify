@@ -35,6 +35,12 @@ local.properties
 !debug.keystore
 .kotlin/
 
+# Environment variables (secrets — NEVER commit these)
+.env
+.env.local
+.env.*.local
+!.env.example
+
 # node.js
 #
 node_modules/
