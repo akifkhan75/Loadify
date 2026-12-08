@@ -21,6 +21,7 @@ import {
 export class LoadifyApiClient {
   private client: AxiosInstance;
   private token: string | null = null;
+  private headerProvider: (() => Record<string, string>) | null = null;
 
   constructor(baseURL: string) {
     this.client = axios.create({
@@ -35,8 +36,24 @@ export class LoadifyApiClient {
       if (this.token) {
         config.headers.Authorization = `Bearer ${this.token}`;
       }
+      const method = (config.method || 'get').toLowerCase();
+      if (this.headerProvider && !['get', 'head', 'options'].includes(method)) {
+        for (const [k, v] of Object.entries(this.headerProvider())) {
+          config.headers.set(k, v);
+        }
+      }
       return config;
     });
+  }
+
+  /** Send/receive cookies on cross-origin requests (httpOnly cookie auth). */
+  setCredentialsMode(mode: 'include' | 'same-origin' | 'omit') {
+    this.client.defaults.withCredentials = mode === 'include';
+  }
+
+  /** Extra headers (e.g. CSRF token) merged into every mutating request. */
+  setRequestHeaderProvider(provider: (() => Record<string, string>) | null) {
+    this.headerProvider = provider;
   }
 
   setAuthToken(token: string) {

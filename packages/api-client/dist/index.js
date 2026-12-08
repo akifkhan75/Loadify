@@ -2,6 +2,7 @@ import axios from 'axios';
 export class LoadifyApiClient {
     client;
     token = null;
+    headerProvider = null;
     constructor(baseURL) {
         this.client = axios.create({
             baseURL,
@@ -14,8 +15,22 @@ export class LoadifyApiClient {
             if (this.token) {
                 config.headers.Authorization = `Bearer ${this.token}`;
             }
+            const method = (config.method || 'get').toLowerCase();
+            if (this.headerProvider && !['get', 'head', 'options'].includes(method)) {
+                for (const [k, v] of Object.entries(this.headerProvider())) {
+                    config.headers.set(k, v);
+                }
+            }
             return config;
         });
+    }
+    /** Send/receive cookies on cross-origin requests (httpOnly cookie auth). */
+    setCredentialsMode(mode) {
+        this.client.defaults.withCredentials = mode === 'include';
+    }
+    /** Extra headers (e.g. CSRF token) merged into every mutating request. */
+    setRequestHeaderProvider(provider) {
+        this.headerProvider = provider;
     }
     setAuthToken(token) {
         this.token = token;

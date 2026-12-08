@@ -6,6 +6,13 @@ export class RefreshTokenDto {
   refreshToken!: string;
 }
 
+/** Refresh token may be omitted when it travels in the httpOnly cookie. */
+export class OptionalRefreshTokenDto {
+  @IsOptional()
+  @IsString()
+  refreshToken?: string;
+}
+
 export class PasswordResetRequestDto {
   @IsString()
   @IsNotEmpty()

@@ -2,7 +2,12 @@ import { BookingSchedule, AvailableDriver, RideInfoFromAI, Language, ChatMessage
 export declare class LoadifyApiClient {
     private client;
     private token;
+    private headerProvider;
     constructor(baseURL: string);
+    /** Send/receive cookies on cross-origin requests (httpOnly cookie auth). */
+    setCredentialsMode(mode: 'include' | 'same-origin' | 'omit'): void;
+    /** Extra headers (e.g. CSRF token) merged into every mutating request. */
+    setRequestHeaderProvider(provider: (() => Record<string, string>) | null): void;
     setAuthToken(token: string): void;
     getAuthToken(): string | null;
     clearAuthToken(): void;

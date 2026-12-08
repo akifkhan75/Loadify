@@ -17,7 +17,7 @@ import { AuthService } from './auth.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import {
-  RefreshTokenDto,
+  OptionalRefreshTokenDto,
   PasswordResetRequestDto,
   PasswordResetConfirmDto,
   MobileVerifyConfirmDto,
@@ -26,6 +26,7 @@ import {
 } from './dto/auth-extra.dto.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
+import { ACCESS_COOKIE, CSRF_COOKIE, REFRESH_COOKIE, assertCsrf, readCookie } from '../common/auth/cookies.js';
 
 const COOKIE_AUTH_ENABLED = process.env.COOKIE_AUTH_ENABLED === 'true';
 const COOKIE_DOMAIN = process.env.COOKIE_DOMAIN;
@@ -54,11 +55,11 @@ export class AuthController {
       ...(COOKIE_DOMAIN ? { domain: COOKIE_DOMAIN } : {}),
     };
 
-    res.cookie('loadify_access_token', result.access_token, {
+    res.cookie(ACCESS_COOKIE, result.access_token, {
       ...cookieOpts,
       maxAge: 15 * 60 * 1000, // 15 min
     });
-    res.cookie('loadify_refresh_token', result.refresh_token, {
+    res.cookie(REFRESH_COOKIE, result.refresh_token, {
       ...cookieOpts,
       path: '/api/v1/auth/refresh',
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
@@ -66,7 +67,7 @@ export class AuthController {
 
     // Double-submit CSRF token (not httpOnly so JS can read it)
     const csrf = crypto.randomBytes(32).toString('hex');
-    res.cookie('loadify_csrf', csrf, {
+    res.cookie(CSRF_COOKIE, csrf, {
       httpOnly: false,
       secure: IS_PRODUCTION,
       sameSite: 'strict',
@@ -97,22 +98,30 @@ export class AuthController {
     return this.sendAuthResponse(res, result);
   }
 
+  private refreshTokenFrom(dto: OptionalRefreshTokenDto, req: any): string | undefined {
+    if (dto?.refreshToken) return dto.refreshToken;
+    if (!COOKIE_AUTH_ENABLED) return undefined;
+    const fromCookie = readCookie(req, REFRESH_COOKIE);
+    if (fromCookie) assertCsrf(req);
+    return fromCookie ?? undefined;
+  }
+
   @HttpCode(HttpStatus.OK)
   @Post('logout')
-  async logout(@Body() dto: RefreshTokenDto, @Res() res: any) {
-    await this.authService.logout(dto.refreshToken);
+  async logout(@Body() dto: OptionalRefreshTokenDto, @Req() req: any, @Res() res: any) {
+    await this.authService.logout(this.refreshTokenFrom(dto, req) as string);
     if (COOKIE_AUTH_ENABLED) {
-      res.clearCookie('loadify_access_token', { path: '/api' });
-      res.clearCookie('loadify_refresh_token', { path: '/api/v1/auth/refresh' });
-      res.clearCookie('loadify_csrf', { path: '/' });
+      res.clearCookie(ACCESS_COOKIE, { path: '/api' });
+      res.clearCookie(REFRESH_COOKIE, { path: '/api/v1/auth/refresh' });
+      res.clearCookie(CSRF_COOKIE, { path: '/' });
     }
     return res.json({ message: 'Logged out successfully' });
   }
 
   @HttpCode(HttpStatus.OK)
   @Post('refresh')
-  async refresh(@Body() dto: RefreshTokenDto, @Req() req: any, @Res() res: any) {
-    const result = await this.authService.refreshToken(dto.refreshToken, this.meta(req));
+  async refresh(@Body() dto: OptionalRefreshTokenDto, @Req() req: any, @Res() res: any) {
+    const result = await this.authService.refreshToken(this.refreshTokenFrom(dto, req) as string, this.meta(req));
     return this.sendAuthResponse(res, result);
   }
 

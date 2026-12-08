@@ -9,7 +9,7 @@ import {
 } from '@nestjs/websockets';
 import { Logger } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
-import { TrackingService } from './tracking.service.js';
+import { TrackingService, LIVE_TRACKING_STATUSES } from './tracking.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import * as jwt from 'jsonwebtoken';
 
@@ -63,7 +63,7 @@ export class TrackingGateway implements OnGatewayConnection, OnGatewayInit {
     }
 
     try {
-      const decoded = jwt.verify(token, secret) as any;
+      const decoded = jwt.verify(token, secret, { algorithms: ['HS256'] }) as any;
       client.data.user = decoded;
     } catch (e) {
       client.disconnect();
@@ -88,6 +88,7 @@ export class TrackingGateway implements OnGatewayConnection, OnGatewayInit {
     if (shipment.user.accountId !== user.sub && shipment.driver?.accountId !== user.sub) {
       return; // Unauthorized viewer
     }
+    if (!LIVE_TRACKING_STATUSES.includes(shipment.status)) return; // outside operational window
 
     client.join(`shipment_${data.shipmentId}`);
   }

@@ -18,7 +18,8 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/a
 export const apiClient = new LoadifyApiClient(API_BASE_URL);
 
 if (typeof window !== 'undefined' && cookieAuthEnabled()) {
-  apiClient.setCredentialsMode?.('include');
+  apiClient.setCredentialsMode('include');
+  apiClient.setRequestHeaderProvider(getCsrfHeaders);
 }
 
 export function initAuthToken(): string | null {

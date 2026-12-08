@@ -13,6 +13,7 @@ describe('TrackingService', () => {
   const mockShipment = {
     id: 'ship-1',
     driverId: 'dp-1',
+    status: 'IN_TRANSIT',
     otpPickup: '1234',
     otpDelivery: '5678',
     user: mockUserProfile,
@@ -109,6 +110,52 @@ describe('TrackingService', () => {
       const result = await service.saveLocation('acc-driver-1', 'ship-X', { lat: 0, lng: 0 });
 
       expect(result).toBeNull();
+    });
+  });
+
+  describe('live-tracking window and input validation', () => {
+    beforeEach(() => {
+      prisma.driverProfile.findUnique.mockResolvedValue(mockDriverProfile);
+    });
+
+    it.each(['ACCEPTED', 'DISPATCHED', 'ARRIVED', 'LOADING', 'IN_TRANSIT'])('records locations while %s', async (status) => {
+      prisma.shipment.findUnique.mockResolvedValue({ ...mockShipment, status });
+      prisma.locationEvent.create.mockResolvedValue({ id: 'l' });
+      expect(await service.saveLocation('acc-driver-1', 'ship-1', { lat: 24.8, lng: 67 })).toEqual({ id: 'l' });
+    });
+
+    it.each(['PENDING', 'DELIVERED', 'CANCELLED', 'FAILED'])('refuses to record locations when %s', async (status) => {
+      prisma.shipment.findUnique.mockResolvedValue({ ...mockShipment, status });
+      expect(await service.saveLocation('acc-driver-1', 'ship-1', { lat: 24.8, lng: 67 })).toBeNull();
+      expect(prisma.locationEvent.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [{ lat: 91, lng: 0 }],
+      [{ lat: -91, lng: 0 }],
+      [{ lat: 0, lng: 181 }],
+      [{ lat: 0, lng: -181 }],
+      [{ lat: NaN, lng: 0 }],
+      [{ lat: '24', lng: 0 }],
+      [{ lat: 0 }],
+      [null],
+    ])('rejects invalid coordinates %j without touching the database', async (loc) => {
+      expect(await service.saveLocation('acc-driver-1', 'ship-1', loc)).toBeNull();
+      expect(prisma.driverProfile.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('drops non-numeric optional telemetry fields', async () => {
+      prisma.shipment.findUnique.mockResolvedValue(mockShipment);
+      prisma.locationEvent.create.mockResolvedValue({});
+      await service.saveLocation('acc-driver-1', 'ship-1', { lat: 1, lng: 2, heading: 'x', speed: 5, accuracy: NaN });
+      expect(prisma.locationEvent.create.mock.calls[0][0].data).toMatchObject({ heading: undefined, speed: 5, accuracy: undefined });
+    });
+
+    it.each(['DELIVERED', 'CANCELLED', 'FAILED', 'PENDING'])('hides the last location from participants once %s', async (status) => {
+      prisma.shipment.findUnique.mockResolvedValue({ ...mockShipment, status });
+      await expect(service.getLatestLocation('acc-user-1', 'ship-1')).rejects.toThrow('not active');
+      await expect(service.getLatestLocation('acc-driver-1', 'ship-1')).rejects.toThrow(ForbiddenException);
+      expect(prisma.locationEvent.findFirst).not.toHaveBeenCalled();
     });
   });
 
