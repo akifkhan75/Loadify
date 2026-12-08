@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Queue, Worker, type Job } from 'bullmq';
-import IORedis from 'ioredis';
+import { Redis } from 'ioredis';
 
 export type NotificationChannel = 'PUSH' | 'SMS' | 'EMAIL' | 'WEBHOOK';
 
@@ -44,20 +44,20 @@ export class NotificationQueueService implements OnModuleDestroy {
   private deadLetterQueue: Map<string, DeadLetterRecord> = new Map();
   private bullQueue: Queue | null = null;
   private bullWorker: Worker | null = null;
-  private redis: IORedis | null = null;
+  private redis: Redis | null = null;
   private useBull = false;
 
   constructor() {
     const redisUrl = process.env.REDIS_URL;
     if (redisUrl) {
       try {
-        this.redis = new IORedis(redisUrl, { maxRetriesPerRequest: null });
+        this.redis = new Redis(redisUrl, { maxRetriesPerRequest: null });
         this.bullQueue = new Queue('notifications', { connection: this.redis });
         this.bullWorker = new Worker(
           'notifications',
           async (job: Job<JobPayload>) => {
             await this.dispatch(job.data);
-            this.processedKeys.add(job.data.idempotencyKey);
+            await this.markProcessed(job.data.idempotencyKey);
           },
           { connection: this.redis },
         );
@@ -86,6 +86,23 @@ export class NotificationQueueService implements OnModuleDestroy {
     );
   }
 
+  private static readonly DEDUP_TTL_SEC = 7 * 24 * 60 * 60; // 7 days
+
+  private async isProcessed(key: string): Promise<boolean> {
+    if (this.redis) {
+      const exists = await this.redis.exists(`notif:dedup:${key}`);
+      return exists === 1;
+    }
+    return this.processedKeys.has(key);
+  }
+
+  private async markProcessed(key: string): Promise<void> {
+    if (this.redis) {
+      await this.redis.set(`notif:dedup:${key}`, '1', 'EX', NotificationQueueService.DEDUP_TTL_SEC);
+    }
+    this.processedKeys.add(key);
+  }
+
   async enqueue(jobInput: {
     idempotencyKey: string;
     recipientId: string;
@@ -95,7 +112,7 @@ export class NotificationQueueService implements OnModuleDestroy {
     data?: Record<string, any>;
     maxAttempts?: number;
   }): Promise<{ accepted: boolean; jobId?: string; message: string }> {
-    if (this.processedKeys.has(jobInput.idempotencyKey)) {
+    if (await this.isProcessed(jobInput.idempotencyKey)) {
       this.logger.debug(`Deduplicated notification with idempotencyKey: ${jobInput.idempotencyKey}`);
       return { accepted: false, message: 'Already processed (idempotent)' };
     }
@@ -148,7 +165,7 @@ export class NotificationQueueService implements OnModuleDestroy {
 
       await this.dispatch(job);
       job.status = 'COMPLETED';
-      this.processedKeys.add(job.idempotencyKey);
+      await this.markProcessed(job.idempotencyKey);
       this.queue.delete(jobId);
       return job;
     } catch (err) {

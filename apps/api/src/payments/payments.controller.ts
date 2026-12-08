@@ -1,10 +1,8 @@
-import { Controller, Post, Get, Param, Body, UseGuards, Headers, Req, BadRequestException, RawBodyRequest } from '@nestjs/common';
+import { Controller, Post, Get, Param, Body, UseGuards, Headers, Req, BadRequestException } from '@nestjs/common';
 import { PaymentsService } from './payments.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { PaymentMethod } from '@prisma/client';
-import type { Request } from 'express';
-
 @Controller('v1/payments')
 export class PaymentsController {
   constructor(private readonly paymentsService: PaymentsService) {}
@@ -23,7 +21,7 @@ export class PaymentsController {
     @Param('provider') provider: string,
     @Headers('stripe-signature') stripeSig?: string,
     @Headers('x-signature') xSig?: string,
-    @Req() req?: RawBodyRequest<Request>,
+    @Req() req?: any,
     @Body() parsedPayload?: any,
   ) {
     const signature = stripeSig || xSig;

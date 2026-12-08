@@ -58,12 +58,17 @@ import { IdempotencyInterceptor } from './common/interceptors/idempotency.interc
             : undefined,
       },
     }),
-    ThrottlerModule.forRoot({
-      throttlers: [
-        { name: 'default', ttl: 60000, limit: 100 },
-        { name: 'auth', ttl: 60000, limit: 20 },
-      ],
-      storage: RedisThrottlerStorage,
+    ThrottlerModule.forRootAsync({
+      useFactory: () => {
+        const storage = new RedisThrottlerStorage();
+        return {
+          throttlers: [
+            { name: 'default', ttl: 60000, limit: 100 },
+            { name: 'auth', ttl: 60000, limit: 20 },
+          ],
+          storage,
+        };
+      },
     }),
     AuthModule,
     PrismaModule,

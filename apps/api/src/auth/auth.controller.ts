@@ -11,7 +11,6 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import * as crypto from 'crypto';
 import { AuthService } from './auth.service.js';
@@ -44,7 +43,7 @@ export class AuthController {
     };
   }
 
-  private setTokenCookies(res: Response, result: { access_token: string; refresh_token: string }) {
+  private setTokenCookies(res: any, result: { access_token: string; refresh_token: string }) {
     if (!COOKIE_AUTH_ENABLED) return;
 
     const cookieOpts = {
@@ -76,7 +75,7 @@ export class AuthController {
     });
   }
 
-  private sendAuthResponse(res: Response, result: any) {
+  private sendAuthResponse(res: any, result: any) {
     if (COOKIE_AUTH_ENABLED) {
       this.setTokenCookies(res, result);
       const { access_token: _a, refresh_token: _r, ...safe } = result;
@@ -86,21 +85,21 @@ export class AuthController {
   }
 
   @Post('register')
-  async register(@Body() dto: RegisterDto, @Req() req: any, @Res() res: Response) {
+  async register(@Body() dto: RegisterDto, @Req() req: any, @Res() res: any) {
     const result = await this.authService.register(dto, this.meta(req));
     return this.sendAuthResponse(res, result);
   }
 
   @HttpCode(HttpStatus.OK)
   @Post('login')
-  async login(@Body() dto: LoginDto, @Req() req: any, @Res() res: Response) {
+  async login(@Body() dto: LoginDto, @Req() req: any, @Res() res: any) {
     const result = await this.authService.login(dto, this.meta(req));
     return this.sendAuthResponse(res, result);
   }
 
   @HttpCode(HttpStatus.OK)
   @Post('logout')
-  async logout(@Body() dto: RefreshTokenDto, @Res() res: Response) {
+  async logout(@Body() dto: RefreshTokenDto, @Res() res: any) {
     await this.authService.logout(dto.refreshToken);
     if (COOKIE_AUTH_ENABLED) {
       res.clearCookie('loadify_access_token', { path: '/api' });
@@ -112,7 +111,7 @@ export class AuthController {
 
   @HttpCode(HttpStatus.OK)
   @Post('refresh')
-  async refresh(@Body() dto: RefreshTokenDto, @Req() req: any, @Res() res: Response) {
+  async refresh(@Body() dto: RefreshTokenDto, @Req() req: any, @Res() res: any) {
     const result = await this.authService.refreshToken(dto.refreshToken, this.meta(req));
     return this.sendAuthResponse(res, result);
   }
@@ -171,13 +170,13 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
   @Post('mfa/verify')
-  async verifyMfa(@CurrentUser() user: any, @Body() dto: MfaTokenDto, @Req() req: any, @Res() res: Response) {
+  async verifyMfa(@CurrentUser() user: any, @Body() dto: MfaTokenDto, @Req() req: any, @Res() res: any) {
     const result = await this.authService.verifyMfaLogin(user.id, dto.token, this.meta(req));
     return this.sendAuthResponse(res, result);
   }
 
   @Post('oauth')
-  async oauth(@Body() dto: OAuthLoginDto, @Req() req: any, @Res() res: Response) {
+  async oauth(@Body() dto: OAuthLoginDto, @Req() req: any, @Res() res: any) {
     const verified = await this.authService.verifyOAuthIdToken(dto.provider, dto.idToken);
     const result = await this.authService.oauthLogin(
       dto.provider,

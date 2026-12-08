@@ -99,7 +99,7 @@ describe('PaymentsService', () => {
     });
 
     it('should reject empty signatures', () => {
-      expect(service.verifyWebhookSignature({}, '')).toBe(false);
+      expect(service.verifyWebhookSignature('', '')).toBe(false);
     });
 
     it('should handle sha256= prefixed signatures', () => {

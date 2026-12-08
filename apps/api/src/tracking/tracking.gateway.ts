@@ -32,8 +32,9 @@ export class TrackingGateway implements OnGatewayConnection, OnGatewayInit {
     if (redisUrl) {
       try {
         const { createAdapter } = await import('@socket.io/redis-adapter');
-        const { default: IORedis } = await import('ioredis');
-        const pubClient = new IORedis(redisUrl);
+        const ioredisModule = await import('ioredis');
+        const IORedis = ioredisModule.default ?? ioredisModule;
+        const pubClient = new (IORedis as any)(redisUrl);
         const subClient = pubClient.duplicate();
         server.adapter(createAdapter(pubClient, subClient));
         this.logger.log('WebSocket gateway using Redis adapter for multi-instance fan-out');
