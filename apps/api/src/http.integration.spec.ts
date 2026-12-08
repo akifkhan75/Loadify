@@ -1,0 +1,365 @@
+// Boots the real AppModule with the production HTTP configuration (configureApp) and only Prisma mocked,
+// so guards, strategy, cookies, CSRF, validation pipe, exception filter, interceptors and CORS run together.
+const SECRET = 'http-integration-jwt-secret-0123456789';
+const WEBHOOK_SECRET = 'http-integration-webhook-secret';
+
+vi.hoisted(() => {
+  process.env.JWT_SECRET = 'http-integration-jwt-secret-0123456789';
+  process.env.WEBHOOK_SECRET = 'http-integration-webhook-secret';
+  process.env.COOKIE_AUTH_ENABLED = 'true';
+  process.env.NODE_ENV = 'test';
+  process.env.DATABASE_URL = 'postgresql://unused';
+  process.env.CORS_ALLOWED_ORIGINS = 'https://portal.loadify.test';
+  delete process.env.REDIS_URL;
+});
+
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import * as jwt from 'jsonwebtoken';
+import * as argon2 from 'argon2';
+import { createHash, createHmac } from 'node:crypto';
+import { AppModule } from './app.module.js';
+import { configureApp } from './app.setup.js';
+import { PrismaService } from './prisma/prisma.service.js';
+
+function makePrisma() {
+  const models: Record<string, any> = {};
+  const model = (name: string) =>
+    (models[name] ??= new Proxy({}, { get: (t: any, fn: string | symbol) => (typeof fn === 'symbol' || fn === 'then' ? undefined : (t[fn] ??= vi.fn())) }));
+  const root: any = new Proxy(
+    {},
+    {
+      get: (_t, prop: string | symbol) => {
+        if (typeof prop === 'symbol' || prop === 'then' || /^(on|before|after)[A-Z]/.test(prop)) return undefined;
+        if (prop === '$transaction') return async (arg: any) => (Array.isArray(arg) ? Promise.all(arg) : arg(root));
+        if (prop === '$connect' || prop === '$disconnect') return async () => undefined;
+        if (prop === '$queryRaw' || prop === '$queryRawUnsafe') return async () => [1];
+        return model(prop);
+      },
+    },
+  );
+  return root;
+}
+
+const token = (role = 'USER', id = 'u1', extra: Record<string, unknown> = {}) =>
+  jwt.sign({ sub: id, mobile: '+923001234567', role, mfaVerified: true, ...extra }, SECRET, { expiresIn: '15m' });
+const setCookies = (res: { headers: any }): string[] => (res.headers['set-cookie'] as unknown as string[]) ?? [];
+const cookieValue = (res: { headers: any }, name: string): string =>
+  setCookies(res).find((c) => c.startsWith(`${name}=`))!.split(';')[0].split('=')[1];
+const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
+
+describe('HTTP integration (real pipeline, mocked Prisma)', () => {
+  let app: INestApplication;
+  let prisma: any;
+  let http: any;
+  const saved = { ip: process.env.ADMIN_IP_ALLOWLIST, mfa: process.env.MFA_ENFORCE };
+
+  beforeAll(async () => {
+    prisma = makePrisma();
+    const mod = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(PrismaService)
+      .useValue(prisma)
+      .compile();
+    app = mod.createNestApplication({ rawBody: true, logger: false });
+    configureApp(app);
+    await app.init();
+    http = app.getHttpServer();
+  });
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  afterEach(() => {
+    saved.ip === undefined ? delete process.env.ADMIN_IP_ALLOWLIST : (process.env.ADMIN_IP_ALLOWLIST = saved.ip);
+    saved.mfa === undefined ? delete process.env.MFA_ENFORCE : (process.env.MFA_ENFORCE = saved.mfa);
+  });
+
+  describe('platform behaviour', () => {
+    it('serves liveness without auth and sets security + request-id headers', async () => {
+      const res = await request(http).get('/api/v1/health').expect(200);
+      expect(res.body.status).toBe('OK');
+      expect(res.headers['x-content-type-options']).toBe('nosniff');
+      expect(res.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+      expect(res.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
+      expect(res.headers['x-powered-by']).toBeUndefined();
+    });
+
+    it('echoes a safe request id and replaces an unsafe one', async () => {
+      const safe = await request(http).get('/api/v1/health').set('x-request-id', 'trace-abc_123');
+      expect(safe.headers['x-request-id']).toBe('trace-abc_123');
+      const unsafe = await request(http).get('/api/v1/health').set('x-request-id', 'bad id with spaces');
+      expect(unsafe.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
+    });
+
+    it('reports readiness from the database check', async () => {
+      const res = await request(http).get('/api/v1/health/ready').expect(200);
+      expect(res.body).toMatchObject({ status: 'READY', checks: { database: 'up' } });
+    });
+
+    it('returns the standard error envelope with the request id for unknown routes', async () => {
+      const res = await request(http).get('/api/v1/nope').set('x-request-id', 'rid-404').expect(404);
+      expect(res.body).toMatchObject({ success: false, code: 'NotFoundException', requestId: 'rid-404', path: '/api/v1/nope' });
+    });
+
+    it('hides internal error details from clients', async () => {
+      prisma.ledgerEntry.findMany.mockRejectedValueOnce(new Error('relation "ledger" at postgres://secret-host'));
+      const res = await request(http).get('/api/v1/payments/ledger').set('Authorization', `Bearer ${token()}`).expect(500);
+      expect(res.body).toMatchObject({ success: false, message: 'Internal server error', code: 'INTERNAL_SERVER_ERROR' });
+      expect(JSON.stringify(res.body)).not.toContain('secret-host');
+    });
+
+    describe('CORS', () => {
+      it('allows the configured origin with credentials and the CSRF header', async () => {
+        const res = await request(http)
+          .options('/api/v1/shipments')
+          .set('Origin', 'https://portal.loadify.test')
+          .set('Access-Control-Request-Method', 'POST')
+          .set('Access-Control-Request-Headers', 'content-type,x-csrf-token');
+        expect(res.headers['access-control-allow-origin']).toBe('https://portal.loadify.test');
+        expect(res.headers['access-control-allow-credentials']).toBe('true');
+        expect(res.headers['access-control-allow-headers'].toLowerCase()).toContain('x-csrf-token');
+      });
+
+      it('does not grant CORS to other origins', async () => {
+        const res = await request(http).get('/api/v1/health').set('Origin', 'https://evil.example');
+        expect(res.headers['access-control-allow-origin']).toBeUndefined();
+      });
+    });
+  });
+
+  describe('authentication & validation', () => {
+    it('rejects missing, malformed, expired, wrong-secret and wrong-algorithm tokens', async () => {
+      const bad = [
+        undefined,
+        'Bearer garbage',
+        `Bearer ${jwt.sign({ sub: 'u1', role: 'USER' }, 'other-secret')}`,
+        `Bearer ${jwt.sign({ sub: 'u1', role: 'USER' }, SECRET, { expiresIn: -10 })}`,
+        `Bearer ${jwt.sign({ sub: 'u1', role: 'USER' }, SECRET, { algorithm: 'HS512' })}`,
+      ];
+      for (const h of bad) {
+        const r = request(http).get('/api/v1/payments/ledger');
+        if (h) r.set('Authorization', h);
+        await r.expect(401);
+      }
+    });
+
+    it('validates bodies before they reach the service (400 with details, nothing persisted)', async () => {
+      const res = await request(http)
+        .post('/api/v1/shipments')
+        .set('Authorization', `Bearer ${token()}`)
+        .send({ pickupLat: '31.5', pickupLng: 74, dropoffLat: 95, dropoffLng: 67, status: 'DELIVERED' })
+        .expect(400);
+      expect(res.body).toMatchObject({ success: false, code: 'BadRequestException' });
+      expect(res.body.errors.join(' ')).toMatch(/pickupLat|dropoffLat/);
+      expect(prisma.shipment.create).not.toHaveBeenCalled();
+    });
+
+    it('strips unknown fields (no client-controlled status) on valid requests', async () => {
+      prisma.userProfile.findUnique.mockResolvedValue({ id: 'up1' });
+      prisma.shipment.create.mockResolvedValue({ id: 's1' });
+      await request(http)
+        .post('/api/v1/shipments')
+        .set('Authorization', `Bearer ${token()}`)
+        .send({ pickupLat: 31.5, pickupLng: 74.3, dropoffLat: 24.8, dropoffLng: 67, status: 'DELIVERED', userId: 'victim', scheduledPickupTime: '2030-01-01T10:00:00Z' })
+        .expect(201);
+      const data = prisma.shipment.create.mock.calls[0][0].data;
+      expect(data.status).toBe('PENDING');
+      expect(data.userId).toBe('up1');
+      expect(data.pickupTime).toEqual(new Date('2030-01-01T10:00:00Z'));
+    });
+
+    it('rejects a malformed login body', async () => {
+      await request(http).post('/api/v1/auth/login').send({}).expect(400);
+    });
+  });
+
+  describe('authorization', () => {
+    it('keeps driver-only routes away from customers', async () => {
+      await request(http).get('/api/v1/driver/dashboard').set('Authorization', `Bearer ${token('USER')}`).expect(403);
+      prisma.driverProfile.findUnique.mockResolvedValue({ isOnline: true, driverOffers: [] });
+      const res = await request(http).get('/api/v1/driver/dashboard').set('Authorization', `Bearer ${token('DRIVER', 'drv1')}`).expect(200);
+      expect(res.body).toEqual({ isOnline: true, requests: [] });
+      expect(prisma.driverProfile.findUnique.mock.calls[0][0].where).toEqual({ accountId: 'drv1' });
+    });
+
+    it('chat: participants only, and the sender is always the caller', async () => {
+      prisma.chat.findUnique.mockResolvedValue({ id: 'c1', shipment: { user: { accountId: 'cust' }, driver: { accountId: 'drv' } } });
+      await request(http).get('/api/v1/chat/c1').set('Authorization', `Bearer ${token('USER', 'stranger')}`).expect(403);
+      prisma.chatMessage.create.mockResolvedValue({ id: 'm1' });
+      await request(http)
+        .post('/api/v1/chat/c1/message')
+        .set('Authorization', `Bearer ${token('USER', 'cust')}`)
+        .send({ text: 'hello', senderId: 'drv' })
+        .expect(201);
+      expect(prisma.chatMessage.create.mock.calls[0][0].data).toEqual({ chatId: 'c1', senderId: 'cust', text: 'hello' });
+    });
+
+    describe('admin finance actions (cash reconcile)', () => {
+      const call = (role: string, id = 'adm1', extra: Record<string, unknown> = {}) =>
+        request(http).post('/api/v1/payments/p1/cash/reconcile').set('Authorization', `Bearer ${token(role, id, extra)}`);
+
+      it('forbids non-admins', async () => {
+        await call('USER').expect(403);
+        await call('DRIVER', 'drv1').expect(403);
+      });
+
+      it('enforces the admin IP allowlist', async () => {
+        process.env.ADMIN_IP_ALLOWLIST = '203.0.113.9';
+        await call('ADMIN').expect(403);
+      });
+
+      it('requires a verified second factor for MFA-enabled admins', async () => {
+        prisma.account.findUnique.mockResolvedValue({ id: 'adm1', mfaEnabled: true });
+        await call('ADMIN', 'adm1', { mfaVerified: false }).expect(403);
+      });
+
+      it('reaches the service once every guard passes (and 404s on an unknown payment)', async () => {
+        prisma.account.findUnique.mockResolvedValue({ id: 'adm1', mfaEnabled: false });
+        prisma.payment.findUnique.mockResolvedValue(null);
+        const res = await call('ADMIN').expect(404);
+        expect(res.body.message).toBe('Payment not found');
+      });
+    });
+  });
+
+  describe('payment webhooks (raw body + HMAC)', () => {
+    const body = JSON.stringify({ id: 'evt_1', type: 'payment_intent.succeeded', data: { object: { id: 'pi_1' } } });
+    const sig = (b: string, secret = WEBHOOK_SECRET) => createHmac('sha256', secret).update(b).digest('hex');
+
+    it('rejects a missing or wrong signature', async () => {
+      await request(http).post('/api/v1/payments/webhook/stripe').set('Content-Type', 'application/json').send(body).expect(400);
+      await request(http)
+        .post('/api/v1/payments/webhook/stripe')
+        .set('Content-Type', 'application/json')
+        .set('x-signature', sig(body, 'wrong-secret'))
+        .send(body)
+        .expect(400);
+    });
+
+    it('verifies against the exact bytes received, so re-formatted JSON with the same content is rejected', async () => {
+      const reformatted = JSON.stringify(JSON.parse(body), null, 2);
+      await request(http)
+        .post('/api/v1/payments/webhook/stripe')
+        .set('Content-Type', 'application/json')
+        .set('x-signature', sig(body))
+        .send(reformatted)
+        .expect(400);
+    });
+
+    it('accepts a correct signature over the raw body without needing authentication', async () => {
+      prisma.webhookEvent.findUnique.mockResolvedValue(null);
+      prisma.payment.findFirst.mockResolvedValue(null);
+      const res = await request(http)
+        .post('/api/v1/payments/webhook/stripe')
+        .set('Content-Type', 'application/json')
+        .set('x-signature', sig(body))
+        .send(body);
+      expect(res.status).toBe(404);
+      expect(res.body.message).toBe('Payment not found for provider id');
+    });
+  });
+
+  describe('idempotency', () => {
+    it('replays the stored response for an authenticated repeat request without re-executing it', async () => {
+      prisma.payment.findUnique.mockClear();
+      const payload = { shipmentId: 's1' };
+      const hash = sha256(JSON.stringify(payload));
+      prisma.idempotencyRecord.findFirst.mockResolvedValueOnce({ requestHash: hash, responseBody: { replayed: true } });
+      const res = await request(http)
+        .post('/api/v1/payments/cash-collect')
+        .set('Authorization', `Bearer ${token('DRIVER', 'drv1')}`)
+        .set('Idempotency-Key', 'key-1')
+        .send(payload);
+      expect(res.body).toEqual({ replayed: true });
+      expect(prisma.payment.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('refuses to reuse a key with a different payload', async () => {
+      prisma.idempotencyRecord.findFirst.mockResolvedValueOnce({ requestHash: 'something-else', responseBody: {} });
+      await request(http)
+        .post('/api/v1/payments/cash-collect')
+        .set('Authorization', `Bearer ${token('DRIVER', 'drv1')}`)
+        .set('Idempotency-Key', 'key-2')
+        .send({ shipmentId: 's1' })
+        .expect(409);
+    });
+  });
+
+  describe('cookie session lifecycle (cookie jar applies Path/expiry rules like a browser)', () => {
+    const cookieNames = (res: any) => setCookies(res).map((c) => c.split('=')[0]).sort();
+
+    async function login() {
+      const hash = await argon2.hash('secret123', { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
+      prisma.account.findUnique.mockResolvedValueOnce({ id: 'u1', mobile: '+923001234567', password: hash, role: 'USER', failedLoginCount: 0, lockedUntil: null, mfaEnabled: false });
+      const agent = request.agent(http);
+      const res = await agent.post('/api/v1/auth/login').send({ mobile: '+923001234567', password: 'secret123' }).expect(200);
+      return { agent, res };
+    }
+
+    it('login sets httpOnly cookies and never puts tokens in the body', async () => {
+      const { res } = await login();
+      expect(cookieNames(res)).toEqual(['loadify_access_token', 'loadify_csrf', 'loadify_refresh_token']);
+      const access = setCookies(res).find((c) => c.startsWith('loadify_access_token'))!;
+      expect(access).toMatch(/HttpOnly/i);
+      expect(access).toMatch(/SameSite=Strict/i);
+      const csrf = setCookies(res).find((c) => c.startsWith('loadify_csrf'))!;
+      expect(csrf).not.toMatch(/HttpOnly/i);
+      expect(res.body.access_token).toBeUndefined();
+      expect(res.body.refresh_token).toBeUndefined();
+      expect(res.body.user).toMatchObject({ id: 'u1' });
+    });
+
+    it('authenticates reads from the cookie alone, and blocks unsafe writes without the CSRF header', async () => {
+      const { agent } = await login();
+      prisma.ledgerEntry.findMany.mockResolvedValue([{ amount: 500 }]);
+      const read = await agent.get('/api/v1/payments/ledger').expect(200);
+      expect(read.body).toEqual({ balance: 500 });
+
+      const write = await agent.post('/api/v1/payments/cash-collect').send({ shipmentId: 's1' }).expect(403);
+      expect(write.body.message).toMatch(/CSRF/);
+    });
+
+    it('allows unsafe writes when the CSRF header matches the cookie, and rejects a mismatched one', async () => {
+      const { agent, res } = await login();
+      const csrf = cookieValue(res, 'loadify_csrf');
+      prisma.payment.findUnique.mockResolvedValue(null);
+      await agent.post('/api/v1/payments/cash-collect').set('x-csrf-token', 'not-the-token').send({ shipmentId: 's1' }).expect(403);
+      const ok = await agent.post('/api/v1/payments/cash-collect').set('x-csrf-token', csrf).send({ shipmentId: 's1' });
+      expect(ok.status).toBe(404); // got past auth + CSRF; the service reports the missing payment
+    });
+
+    it('bearer clients are unaffected by CSRF', async () => {
+      prisma.payment.findUnique.mockResolvedValue(null);
+      const res = await request(http).post('/api/v1/payments/cash-collect').set('Authorization', `Bearer ${token('DRIVER', 'drv1')}`).send({ shipmentId: 's1' });
+      expect(res.status).toBe(404);
+    });
+
+    it('refreshes from the refresh cookie (CSRF-checked), rotating the session', async () => {
+      const { agent, res } = await login();
+      const csrf = cookieValue(res, 'loadify_csrf');
+      const refresh = cookieValue(res, 'loadify_refresh_token');
+
+      prisma.session.findUnique.mockResolvedValue({
+        id: 's1', accountId: 'u1', isRevoked: false, expiresAt: new Date(Date.now() + 3600_000),
+        account: { id: 'u1', mobile: '+923001234567', role: 'USER', mfaEnabled: false },
+      });
+      await agent.post('/api/v1/auth/refresh').send({}).expect(403);
+      const ok = await agent.post('/api/v1/auth/refresh').set('x-csrf-token', csrf).send({}).expect(200);
+      expect(prisma.session.findUnique.mock.calls.at(-1)![0].where).toEqual({ refreshToken: sha256(refresh) });
+      expect(cookieNames(ok)).toEqual(['loadify_access_token', 'loadify_csrf', 'loadify_refresh_token']);
+      expect(prisma.session.update).toHaveBeenCalledWith({ where: { id: 's1' }, data: { isRevoked: true } });
+    });
+
+    it('logout reaches the server session (the refresh cookie is sent to /logout) and clears the cookies', async () => {
+      const { agent, res } = await login();
+      const csrf = cookieValue(res, 'loadify_csrf');
+      const refresh = cookieValue(res, 'loadify_refresh_token');
+      const out = await agent.post('/api/v1/auth/logout').set('x-csrf-token', csrf).send({}).expect(200);
+      expect(prisma.session.updateMany).toHaveBeenCalledWith({ where: { refreshToken: sha256(refresh) }, data: { isRevoked: true } });
+      const cleared = setCookies(out).filter((c) => /Expires=Thu, 01 Jan 1970/i.test(c));
+      expect(cleared).toHaveLength(3);
+    });
+  });
+});

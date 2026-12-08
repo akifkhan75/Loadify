@@ -2,7 +2,7 @@ import { ArgumentsHost, BadRequestException, ConflictException, ForbiddenExcepti
 import { lastValueFrom, of, throwError } from 'rxjs';
 import { createHash } from 'node:crypto';
 import { IdempotencyInterceptor } from './interceptors/idempotency.interceptor.js';
-import { RequestIdMiddleware } from './middleware/request-id.middleware.js';
+import { RequestIdMiddleware, resolveRequestId } from './middleware/request-id.middleware.js';
 import { HttpExceptionFilter } from './filters/http-exception.filter.js';
 import { validateEnv, getEnv } from './config/env.js';
 import { assertSafeExternalUrl } from './security/url-safety.js';
@@ -97,6 +97,13 @@ describe('RequestIdMiddleware', () => {
   });
 });
 
+describe('resolveRequestId', () => {
+  it('keeps safe values and replaces anything else, including non-strings', () => {
+    expect(resolveRequestId(' ok-1 ')).toBe('ok-1');
+    for (const v of [undefined, null, 42, ['a'], 'a b', 'x'.repeat(129)]) expect(resolveRequestId(v)).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
 describe('HttpExceptionFilter', () => {
   const host = (request: any) => {
     const response: any = { status: vi.fn().mockReturnThis(), json: vi.fn() };
@@ -126,6 +133,12 @@ describe('HttpExceptionFilter', () => {
     new HttpExceptionFilter().catch({ getStatus: () => 400 } as any, h);
     expect(response.status).toHaveBeenCalledWith(500); // not an HttpException instance
     expect(response.json.mock.calls[0][0].requestId).toBe('hdr');
+  });
+
+  it('reports the full original path without the query string', () => {
+    const { response, host: h } = host({ ...request, url: '/v1/x', originalUrl: '/api/v1/x?sig=secret&exp=1' });
+    new HttpExceptionFilter().catch(new ForbiddenException('no'), h);
+    expect(response.json.mock.calls[0][0].path).toBe('/api/v1/x');
   });
 
   it('hides internals of unexpected errors from the client but logs them with the request id', () => {

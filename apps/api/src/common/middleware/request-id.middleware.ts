@@ -9,12 +9,16 @@ const SAFE_REQUEST_ID = /^[A-Za-z0-9._-]{1,128}$/;
 
 export type RequestWithId = Request & { requestId?: string };
 
+/** Returns the client-supplied id when it is safe to echo into headers/logs, otherwise a fresh UUID. */
+export function resolveRequestId(incoming: unknown): string {
+  const candidate = typeof incoming === 'string' ? incoming.trim() : undefined;
+  return candidate && SAFE_REQUEST_ID.test(candidate) ? candidate : randomUUID();
+}
+
 @Injectable()
 export class RequestIdMiddleware implements NestMiddleware {
   use(req: Request, res: Response, next: NextFunction) {
-    const incoming = req.header(REQUEST_ID_HEADER);
-    const candidate = incoming?.trim();
-    const requestId = candidate && SAFE_REQUEST_ID.test(candidate) ? candidate : randomUUID();
+    const requestId = resolveRequestId(req.header(REQUEST_ID_HEADER));
     (req as RequestWithId).requestId = requestId;
     res.setHeader(REQUEST_ID_HEADER, requestId);
     next();

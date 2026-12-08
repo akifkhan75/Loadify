@@ -4,7 +4,7 @@ import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { RedisThrottlerStorage } from './common/throttler/redis-throttler.storage.js';
 import { LoggerModule } from 'nestjs-pino';
 import { ClassSerializerInterceptor } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { resolveRequestId } from './common/middleware/request-id.middleware.js';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
@@ -34,8 +34,7 @@ import { IdempotencyInterceptor } from './common/interceptors/idempotency.interc
     LoggerModule.forRoot({
       pinoHttp: {
         genReqId: (req, res) => {
-          const existing = req.headers['x-request-id'];
-          const id = typeof existing === 'string' && existing.length > 0 ? existing : randomUUID();
+          const id = resolveRequestId(req.headers['x-request-id']);
           res.setHeader('x-request-id', id);
           return id;
         },
@@ -43,6 +42,13 @@ import { IdempotencyInterceptor } from './common/interceptors/idempotency.interc
           paths: [
             'req.headers.authorization',
             'req.headers.cookie',
+            'req.headers["x-csrf-token"]',
+            'req.headers["x-signature"]',
+            'req.headers["stripe-signature"]',
+            'req.body.newPassword',
+            'req.body.code',
+            'req.body.token',
+            'req.body.idToken',
             'req.body.password',
             'req.body.refreshToken',
             'req.body.otp',
