@@ -16,12 +16,14 @@ import {
   ApiQuote,
   ApiOffer,
   ApiTrackingLocation,
+  ApiOrganization,
 } from '@loadify/types';
 
 export class LoadifyApiClient {
   private client: AxiosInstance;
   private token: string | null = null;
   private headerProvider: (() => Record<string, string>) | null = null;
+  private refreshInFlight: Promise<void> | null = null;
 
   constructor(baseURL: string) {
     this.client = axios.create({
@@ -49,6 +51,34 @@ export class LoadifyApiClient {
   /** Send/receive cookies on cross-origin requests (httpOnly cookie auth). */
   setCredentialsMode(mode: 'include' | 'same-origin' | 'omit') {
     this.client.defaults.withCredentials = mode === 'include';
+  }
+
+  /**
+   * Cookie-auth sessions: when a request fails with 401, refresh once using the httpOnly refresh
+   * cookie (sent automatically) and retry the original request. Concurrent 401s share one refresh.
+   */
+  enableCookieRefresh(onSessionExpired?: () => void) {
+    this.client.interceptors.response.use(undefined, async (error) => {
+      const original = error?.config;
+      const url: string = original?.url ?? '';
+      if (error?.response?.status !== 401 || !original || original.__retried || url.includes('/v1/auth/')) {
+        throw error;
+      }
+      original.__retried = true;
+      try {
+        this.refreshInFlight ??= this.client
+          .post('/v1/auth/refresh', {})
+          .then(() => undefined)
+          .finally(() => {
+            this.refreshInFlight = null;
+          });
+        await this.refreshInFlight;
+      } catch {
+        onSessionExpired?.();
+        throw error;
+      }
+      return this.client.request(original);
+    });
   }
 
   /** Extra headers (e.g. CSRF token) merged into every mutating request. */
@@ -277,6 +307,16 @@ export class LoadifyApiClient {
   // ==========================================
   // Organizations & Business API
   // ==========================================
+
+  async getMe(): Promise<AuthUser> {
+    const res = await this.client.get<AuthUser>('/v1/auth/me');
+    return res.data;
+  }
+
+  async listOrganizations(): Promise<ApiOrganization[]> {
+    const res = await this.client.get<ApiOrganization[]>('/v1/organizations');
+    return res.data;
+  }
 
   async createOrganization(name: string, taxId?: string): Promise<any> {
     const res = await this.client.post('/v1/organizations', { name, taxId });

@@ -192,6 +192,18 @@ describe('HTTP integration (real pipeline, mocked Prisma)', () => {
       expect(ok.body).toEqual({ valid: false });
     });
 
+    it('serves /auth/me and /organizations for the caller only, and requires auth', async () => {
+      await request(http).get('/api/v1/auth/me').expect(401);
+      await request(http).get('/api/v1/organizations').expect(401);
+      prisma.account.findUnique.mockResolvedValueOnce({ id: 'u1', mobile: '+92', role: 'USER' });
+      const me = await request(http).get('/api/v1/auth/me').set('Authorization', `Bearer ${token()}`).expect(200);
+      expect(me.body).toEqual({ id: 'u1', mobile: '+92', role: 'USER' });
+      prisma.organizationMembership.findMany.mockResolvedValueOnce([{ role: 'OWNER', organization: { id: UUID.chat, name: 'Acme', taxId: null } }]);
+      const orgs = await request(http).get('/api/v1/organizations').set('Authorization', `Bearer ${token()}`).expect(200);
+      expect(orgs.body).toEqual([{ id: UUID.chat, name: 'Acme', role: 'OWNER' }]);
+      expect(prisma.organizationMembership.findMany.mock.calls.at(-1)![0].where).toEqual({ accountId: 'u1' });
+    });
+
     it('rejects a malformed login body', async () => {
       await request(http).post('/api/v1/auth/login').send({}).expect(400);
     });

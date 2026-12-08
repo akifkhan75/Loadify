@@ -20,6 +20,10 @@ export const apiClient = new LoadifyApiClient(API_BASE_URL);
 if (typeof window !== 'undefined' && cookieAuthEnabled()) {
   apiClient.setCredentialsMode('include');
   apiClient.setRequestHeaderProvider(getCsrfHeaders);
+  apiClient.enableCookieRefresh(() => {
+    // Refresh cookie is gone/expired: send the user back to sign in.
+    if (!window.location.pathname.startsWith('/login')) window.location.assign('/login');
+  });
 }
 
 export function initAuthToken(): string | null {

@@ -1,11 +1,17 @@
-import { BookingSchedule, AvailableDriver, RideInfoFromAI, Language, ChatMessage, ServiceLevel, RideRequest, AuthResponse, ApiShipment, ApiQuote, ApiOffer, ApiTrackingLocation } from '@loadify/types';
+import { BookingSchedule, AvailableDriver, RideInfoFromAI, Language, ChatMessage, ServiceLevel, RideRequest, AuthResponse, AuthUser, ApiShipment, ApiQuote, ApiOffer, ApiTrackingLocation, ApiOrganization } from '@loadify/types';
 export declare class LoadifyApiClient {
     private client;
     private token;
     private headerProvider;
+    private refreshInFlight;
     constructor(baseURL: string);
     /** Send/receive cookies on cross-origin requests (httpOnly cookie auth). */
     setCredentialsMode(mode: 'include' | 'same-origin' | 'omit'): void;
+    /**
+     * Cookie-auth sessions: when a request fails with 401, refresh once using the httpOnly refresh
+     * cookie (sent automatically) and retry the original request. Concurrent 401s share one refresh.
+     */
+    enableCookieRefresh(onSessionExpired?: () => void): void;
     /** Extra headers (e.g. CSRF token) merged into every mutating request. */
     setRequestHeaderProvider(provider: (() => Record<string, string>) | null): void;
     setAuthToken(token: string): void;
@@ -92,6 +98,8 @@ export declare class LoadifyApiClient {
         rating: number;
         comment?: string;
     }): Promise<any>;
+    getMe(): Promise<AuthUser>;
+    listOrganizations(): Promise<ApiOrganization[]>;
     createOrganization(name: string, taxId?: string): Promise<any>;
     getOrganization(orgId: string): Promise<any>;
     addOrganizationMember(orgId: string, accountId: string, role?: string): Promise<any>;

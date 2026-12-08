@@ -118,6 +118,23 @@ describe('AuthService security paths', () => {
     });
   });
 
+  describe('getProfile', () => {
+    it('returns only safe account fields for the caller', async () => {
+      prisma.account.findUnique.mockResolvedValue({ id: 'a1', mobile: '+92', role: 'USER' });
+      expect(await service.getProfile('a1')).toEqual({ id: 'a1', mobile: '+92', role: 'USER' });
+      const args = prisma.account.findUnique.mock.calls[0][0];
+      expect(args.where).toEqual({ id: 'a1' });
+      expect(Object.keys(args.select).sort()).toEqual(['firstName', 'id', 'lastName', 'mfaEnabled', 'mobile', 'mobileVerified', 'role']);
+      expect(args.select.password).toBeUndefined();
+      expect(args.select.mfaSecret).toBeUndefined();
+    });
+
+    it('rejects tokens whose account was deleted', async () => {
+      prisma.account.findUnique.mockResolvedValue(null);
+      await expect(service.getProfile('gone')).rejects.toThrow(UnauthorizedException);
+    });
+  });
+
   describe('sessions', () => {
     it('lists only active sessions for the account', async () => {
       prisma.session.findMany.mockResolvedValue([{ id: 's1' }]);

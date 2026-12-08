@@ -15,6 +15,11 @@ export class OrganizationsController {
     return this.organizationsService.createOrganization(user.id, body.name, body.taxId);
   }
 
+  @Get()
+  async listMine(@CurrentUser() user: any) {
+    return this.organizationsService.listMyOrganizations(user.id);
+  }
+
   @Get(':id')
   async getOrg(@CurrentUser() user: any, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.organizationsService.getOrganization(id, user.id);

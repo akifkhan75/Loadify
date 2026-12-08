@@ -15,6 +15,7 @@ async function build(cookieAuth: boolean) {
     verifyOAuthIdToken: vi.fn().mockResolvedValue({ subject: 'sub', email: 'e@x.y' }),
     oauthLogin: vi.fn().mockResolvedValue({ ...tokens }),
     listSessions: vi.fn().mockResolvedValue([]),
+    getProfile: vi.fn().mockResolvedValue({ id: 'u1' }),
     revokeSession: vi.fn().mockResolvedValue({}),
     requestPasswordReset: vi.fn().mockResolvedValue({}),
     confirmPasswordReset: vi.fn().mockResolvedValue({}),
@@ -153,6 +154,8 @@ describe('AuthController', () => {
     it('scopes sessions, OTP and MFA calls to the caller', async () => {
       const { controller, svc } = await build(false);
       const user = { id: 'u1', mobile: '+92' };
+      await controller.me(user);
+      expect(svc.getProfile).toHaveBeenCalledWith('u1');
       await controller.listSessions(user);
       expect(svc.listSessions).toHaveBeenCalledWith('u1');
       await controller.revokeSession(user, 's1');

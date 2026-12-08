@@ -3,6 +3,7 @@ export class LoadifyApiClient {
     client;
     token = null;
     headerProvider = null;
+    refreshInFlight = null;
     constructor(baseURL) {
         this.client = axios.create({
             baseURL,
@@ -27,6 +28,34 @@ export class LoadifyApiClient {
     /** Send/receive cookies on cross-origin requests (httpOnly cookie auth). */
     setCredentialsMode(mode) {
         this.client.defaults.withCredentials = mode === 'include';
+    }
+    /**
+     * Cookie-auth sessions: when a request fails with 401, refresh once using the httpOnly refresh
+     * cookie (sent automatically) and retry the original request. Concurrent 401s share one refresh.
+     */
+    enableCookieRefresh(onSessionExpired) {
+        this.client.interceptors.response.use(undefined, async (error) => {
+            const original = error?.config;
+            const url = original?.url ?? '';
+            if (error?.response?.status !== 401 || !original || original.__retried || url.includes('/v1/auth/')) {
+                throw error;
+            }
+            original.__retried = true;
+            try {
+                this.refreshInFlight ??= this.client
+                    .post('/v1/auth/refresh', {})
+                    .then(() => undefined)
+                    .finally(() => {
+                    this.refreshInFlight = null;
+                });
+                await this.refreshInFlight;
+            }
+            catch {
+                onSessionExpired?.();
+                throw error;
+            }
+            return this.client.request(original);
+        });
     }
     /** Extra headers (e.g. CSRF token) merged into every mutating request. */
     setRequestHeaderProvider(provider) {
@@ -176,6 +205,14 @@ export class LoadifyApiClient {
     // ==========================================
     // Organizations & Business API
     // ==========================================
+    async getMe() {
+        const res = await this.client.get('/v1/auth/me');
+        return res.data;
+    }
+    async listOrganizations() {
+        const res = await this.client.get('/v1/organizations');
+        return res.data;
+    }
     async createOrganization(name, taxId) {
         const res = await this.client.post('/v1/organizations', { name, taxId });
         return res.data;

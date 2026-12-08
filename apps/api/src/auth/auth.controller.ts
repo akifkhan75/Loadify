@@ -126,6 +126,12 @@ export class AuthController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @Get('me')
+  async me(@CurrentUser() user: any) {
+    return this.authService.getProfile(user.id);
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Get('sessions')
   async listSessions(@CurrentUser() user: any) {
     return this.authService.listSessions(user.id);

@@ -193,6 +193,23 @@ export class AuthService {
     return this.generateToken(session.account, meta);
   }
 
+  async getProfile(accountId: string) {
+    const account = await this.prisma.account.findUnique({
+      where: { id: accountId },
+      select: {
+        id: true,
+        mobile: true,
+        role: true,
+        firstName: true,
+        lastName: true,
+        mobileVerified: true,
+        mfaEnabled: true,
+      },
+    });
+    if (!account) throw new UnauthorizedException('Account no longer exists');
+    return account;
+  }
+
   async listSessions(accountId: string) {
     return this.prisma.session.findMany({
       where: { accountId, isRevoked: false, expiresAt: { gt: new Date() } },

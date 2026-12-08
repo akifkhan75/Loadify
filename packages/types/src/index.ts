@@ -205,6 +205,13 @@ export interface AuthUser {
     lastName?: string;
 }
 
+export interface ApiOrganization {
+    id: string;
+    name: string;
+    taxId?: string;
+    role: 'OWNER' | 'ADMIN' | 'DISPATCHER' | 'MEMBER';
+}
+
 export interface AuthResponse {
     access_token: string;
     refresh_token: string;

@@ -124,10 +124,12 @@ describe('thin controllers pass the authenticated identity, never a client-suppl
   });
 
   it('organizations', async () => {
-    const s = mock('createOrganization', 'getOrganization', 'addMember');
+    const s = mock('createOrganization', 'getOrganization', 'addMember', 'listMyOrganizations');
     const c = new OrganizationsController(s);
     await c.createOrg(user, { name: 'Acme', taxId: 'T' } as any);
     expect(s.createOrganization).toHaveBeenCalledWith('u1', 'Acme', 'T');
+    await c.listMine(user);
+    expect(s.listMyOrganizations).toHaveBeenCalledWith('u1');
     await c.getOrg(user, 'o1');
     expect(s.getOrganization).toHaveBeenCalledWith('o1', 'u1');
     await c.addMember(user, 'o1', { accountId: 'a2', role: 'MEMBER' } as any);

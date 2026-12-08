@@ -23,6 +23,27 @@ describe('OrganizationsService', () => {
     });
   });
 
+  describe('listMyOrganizations', () => {
+    it("returns only the caller's memberships, flattened, ordered by join date", async () => {
+      prisma.organizationMembership.findMany = vi.fn().mockResolvedValue([
+        { role: 'OWNER', organization: { id: 'o1', name: 'Acme', taxId: 'T1' } },
+        { role: 'DISPATCHER', organization: { id: 'o2', name: 'Beta', taxId: null } },
+      ]);
+      expect(await service.listMyOrganizations('u1')).toEqual([
+        { id: 'o1', name: 'Acme', taxId: 'T1', role: 'OWNER' },
+        { id: 'o2', name: 'Beta', taxId: undefined, role: 'DISPATCHER' },
+      ]);
+      const args = prisma.organizationMembership.findMany.mock.calls[0][0];
+      expect(args.where).toEqual({ accountId: 'u1' });
+      expect(args.orderBy).toEqual({ createdAt: 'asc' });
+    });
+
+    it('returns an empty list for users with no organizations', async () => {
+      prisma.organizationMembership.findMany = vi.fn().mockResolvedValue([]);
+      expect(await service.listMyOrganizations('u1')).toEqual([]);
+    });
+  });
+
   describe('getOrganization', () => {
     it('denies non-members (tenant isolation)', async () => {
       prisma.organizationMembership.findUnique.mockResolvedValue(null);

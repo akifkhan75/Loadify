@@ -9,14 +9,10 @@ import {
   getActiveOrgId,
   setActiveOrgId,
 } from '../lib/api';
-import { AuthUser } from '@loadify/types';
+import { cookieAuthEnabled } from '../lib/auth-cookies';
+import { AuthUser, ApiOrganization } from '@loadify/types';
 
-export interface UserOrganization {
-  id: string;
-  name: string;
-  taxId?: string;
-  role: 'ADMIN' | 'DISPATCHER' | 'BILLING' | 'MEMBER';
-}
+export type UserOrganization = ApiOrganization;
 
 interface AuthContextType {
   user: AuthUser | null;
@@ -39,6 +35,7 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+/** Identity, organizations and roles always come from the server; nothing is invented client-side. */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -46,88 +43,77 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [activeOrg, setActiveOrg] = useState<UserOrganization | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  const fetchCurrentUser = useCallback((authToken: string) => {
-    try {
-      apiClient.setAuthToken(authToken);
-      setToken(authToken);
-      const savedUserStr = typeof window !== 'undefined' ? localStorage.getItem('loadify_auth_user') : null;
-      if (savedUserStr) {
-        setUser(JSON.parse(savedUserStr));
-      } else {
-        setUser({
-          id: 'usr-corp-01',
-          mobile: '+923001234567',
-          role: 'USER',
-          firstName: 'Corporate',
-          lastName: 'Shipper',
-        });
-      }
+  const resetSession = useCallback(() => {
+    clearAuthToken();
+    setUser(null);
+    setToken(null);
+    setActiveOrg(null);
+    setOrganizations([]);
+  }, []);
 
-      // Load user's organizations
-      const savedOrgId = getActiveOrgId();
-      const initialOrgs: UserOrganization[] = [
-        {
-          id: savedOrgId || 'org-main-001',
-          name: 'Apex Logistics Pakistan',
-          taxId: 'NTN-7489201-4',
-          role: 'ADMIN',
-        },
-        {
-          id: 'org-sub-002',
-          name: 'Crescent Textile Mills (Karachi)',
-          taxId: 'NTN-1823904-8',
-          role: 'DISPATCHER',
-        },
-      ];
-      setOrganizations(initialOrgs);
-      const current = initialOrgs.find((o) => o.id === savedOrgId) || initialOrgs[0];
-      setActiveOrg(current);
-      setActiveOrgId(current.id);
+  const loadOrganizations = useCallback(async (preferredId?: string | null): Promise<UserOrganization[]> => {
+    try {
+      const orgs = await apiClient.listOrganizations();
+      setOrganizations(orgs);
+      const chosen = orgs.find((o) => o.id === preferredId) ?? orgs.find((o) => o.id === getActiveOrgId()) ?? orgs[0] ?? null;
+      setActiveOrg(chosen);
+      if (chosen) setActiveOrgId(chosen.id);
+      return orgs;
     } catch (err) {
-      console.warn('Failed to restore session:', err);
-      clearAuthToken();
-      setUser(null);
-      setToken(null);
-    } finally {
-      setIsLoading(false);
+      console.warn('Failed to load organizations:', err);
+      setOrganizations([]);
+      setActiveOrg(null);
+      return [];
     }
   }, []);
 
-  // Initialize session on mount
+  // Restore the session from the server (bearer token from storage, or the httpOnly cookie).
   useEffect(() => {
-    const timer = setTimeout(() => {
+    let cancelled = false;
+    (async () => {
       const savedToken = initAuthToken();
-      if (savedToken) {
-        fetchCurrentUser(savedToken);
-      } else {
-        setIsLoading(false);
+      if (!savedToken && !cookieAuthEnabled()) {
+        if (!cancelled) setIsLoading(false);
+        return;
       }
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [fetchCurrentUser]);
+      try {
+        const me = await apiClient.getMe();
+        if (cancelled) return;
+        setUser(me);
+        setToken(savedToken);
+        await loadOrganizations();
+      } catch {
+        if (!cancelled) resetSession();
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [loadOrganizations, resetSession]);
+
+  const establishSession = useCallback(
+    async (res: { access_token?: string; user?: AuthUser }) => {
+      if (!res?.user) return false;
+      // In cookie mode the API sends no tokens in the body; saveAuthToken is a no-op there.
+      if (res.access_token) {
+        saveAuthToken(res.access_token);
+        setToken(res.access_token);
+      }
+      setUser(res.user);
+      return true;
+    },
+    [],
+  );
 
   const login = async (emailOrPhone: string, password: string): Promise<boolean> => {
     setIsLoading(true);
     try {
       const res = await apiClient.login(emailOrPhone, password);
-      if (res && res.access_token) {
-        saveAuthToken(res.access_token);
-        setToken(res.access_token);
-        setUser(res.user);
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('loadify_auth_user', JSON.stringify(res.user));
-        }
-        const defaultOrg: UserOrganization = {
-          id: 'org-pk-01',
-          name: 'Loadify Enterprise Partner',
-          role: 'ADMIN',
-        };
-        setOrganizations([defaultOrg]);
-        setActiveOrg(defaultOrg);
-        setActiveOrgId(defaultOrg.id);
-        return true;
-      }
-      return false;
+      if (!(await establishSession(res))) throw new Error('Invalid credentials');
+      await loadOrganizations();
+      return true;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Invalid credentials';
       console.error('Login failed:', msg);
@@ -152,42 +138,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         role: 'USER',
         firstName: payload.companyName,
       });
-      if (res && res.access_token) {
-        saveAuthToken(res.access_token);
-        setToken(res.access_token);
-        setUser(res.user);
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('loadify_auth_user', JSON.stringify(res.user));
-        }
+      if (!(await establishSession(res))) throw new Error('Registration failed');
 
-        // Create initial organization
-        try {
-          const org = await apiClient.createOrganization(payload.companyName, payload.taxId);
-          if (org) {
-            const newOrg: UserOrganization = {
-              id: org.id || 'org-new',
-              name: org.name || payload.companyName,
-              taxId: org.taxId || payload.taxId,
-              role: 'ADMIN',
-            };
-            setOrganizations([newOrg]);
-            setActiveOrg(newOrg);
-            setActiveOrgId(newOrg.id);
-          }
-        } catch {
-          const fallbackOrg: UserOrganization = {
-            id: 'org-new',
-            name: payload.companyName,
-            taxId: payload.taxId,
-            role: 'ADMIN',
-          };
-          setOrganizations([fallbackOrg]);
-          setActiveOrg(fallbackOrg);
-          setActiveOrgId(fallbackOrg.id);
-        }
-        return true;
+      let createdId: string | undefined;
+      try {
+        createdId = (await apiClient.createOrganization(payload.companyName, payload.taxId))?.id;
+      } catch (err) {
+        // The account exists; the user can create the organization again later. Never fabricate one locally.
+        console.warn('Account created but organization setup failed:', err);
       }
-      return false;
+      await loadOrganizations(createdId);
+      return true;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Registration failed';
       console.error('Signup failed:', msg);
@@ -198,11 +159,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = () => {
-    clearAuthToken();
-    setUser(null);
-    setToken(null);
-    setActiveOrg(null);
-    setOrganizations([]);
+    // Revoke the server session (also clears auth cookies); local state is reset regardless of the outcome.
+    apiClient.logout().catch(() => undefined);
+    resetSession();
   };
 
   const switchOrg = (orgId: string) => {
@@ -216,44 +175,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const createOrg = async (name: string, taxId?: string): Promise<UserOrganization | null> => {
     try {
       const created = await apiClient.createOrganization(name, taxId);
-      const newOrg: UserOrganization = {
-        id: created.id || `org-${Date.now()}`,
-        name: created.name || name,
-        taxId: created.taxId || taxId,
-        role: 'ADMIN',
-      };
-      setOrganizations((prev) => [...prev, newOrg]);
-      setActiveOrg(newOrg);
-      setActiveOrgId(newOrg.id);
-      return newOrg;
-    } catch {
-      const localOrg: UserOrganization = {
-        id: `org-${Date.now()}`,
-        name,
-        taxId,
-        role: 'ADMIN',
-      };
-      setOrganizations((prev) => [...prev, localOrg]);
-      setActiveOrg(localOrg);
-      setActiveOrgId(localOrg.id);
-      return localOrg;
+      const orgs = await loadOrganizations(created?.id);
+      return orgs.find((o) => o.id === created?.id) ?? null;
+    } catch (err) {
+      console.error('Failed to create organization:', err);
+      return null;
     }
   };
 
   return (
     <AuthContext.Provider
-      value={{
-        user,
-        token,
-        activeOrg,
-        organizations,
-        isLoading,
-        login,
-        signup,
-        logout,
-        switchOrg,
-        createOrg,
-      }}
+      value={{ user, token, activeOrg, organizations, isLoading, login, signup, logout, switchOrg, createOrg }}
     >
       {children}
     </AuthContext.Provider>

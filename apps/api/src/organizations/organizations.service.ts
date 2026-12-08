@@ -24,6 +24,21 @@ export class OrganizationsService {
     });
   }
 
+  /** The caller's own memberships; never accepts an account id from the client. */
+  async listMyOrganizations(userId: string) {
+    const memberships = await this.prisma.organizationMembership.findMany({
+      where: { accountId: userId },
+      include: { organization: { select: { id: true, name: true, taxId: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
+    return memberships.map((m) => ({
+      id: m.organization.id,
+      name: m.organization.name,
+      taxId: m.organization.taxId ?? undefined,
+      role: m.role,
+    }));
+  }
+
   async getOrganization(orgId: string, userId: string) {
     const membership = await this.prisma.organizationMembership.findUnique({
       where: {
