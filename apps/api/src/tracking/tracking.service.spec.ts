@@ -204,6 +204,45 @@ describe('TrackingService', () => {
     });
   });
 
+  describe('stored file URLs in proofs', () => {
+    const unsafe = ['javascript:alert(1)', 'http://127.0.0.1/x', 'file:///etc/passwd', 'not a url'];
+
+    it.each(unsafe)('rejects unsafe pickup photo %s without writing', async (u) => {
+      prisma.shipment.findUnique.mockResolvedValue(mockShipment);
+      prisma.proofOfPickup.findUnique.mockResolvedValue(null);
+      await expect(service.submitProofOfPickup('acc-driver-1', 'ship-1', { otpProvided: '1234', photos: [u] })).rejects.toThrow(BadRequestException);
+      expect(prisma.proofOfPickup.create).not.toHaveBeenCalled();
+    });
+
+    it.each(unsafe)('rejects unsafe delivery photo/signature %s without writing', async (u) => {
+      prisma.shipment.findUnique.mockResolvedValue(mockShipment);
+      prisma.proofOfDelivery.findUnique.mockResolvedValue(null);
+      await expect(service.submitProofOfDelivery('acc-driver-1', 'ship-1', { otpProvided: '5678', photos: [u] })).rejects.toThrow(BadRequestException);
+      await expect(service.submitProofOfDelivery('acc-driver-1', 'ship-1', { otpProvided: '5678', signatureUrl: u })).rejects.toThrow(BadRequestException);
+      expect(prisma.proofOfDelivery.create).not.toHaveBeenCalled();
+    });
+
+    it('stores validated (trimmed) URLs and local storage paths', async () => {
+      prisma.shipment.findUnique.mockResolvedValue(mockShipment);
+      prisma.proofOfDelivery.findUnique.mockResolvedValue(null);
+      prisma.proofOfDelivery.create.mockResolvedValue({});
+      await service.submitProofOfDelivery('acc-driver-1', 'ship-1', {
+        otpProvided: '5678',
+        photos: [' https://cdn.example.com/a.jpg ', '/uploads/b.jpg'],
+        signatureUrl: '/uploads/sig.png',
+      });
+      expect(prisma.proofOfDelivery.create.mock.calls[0][0].data).toMatchObject({
+        photos: ['https://cdn.example.com/a.jpg', '/uploads/b.jpg'],
+        signatureUrl: '/uploads/sig.png',
+      });
+    });
+
+    it('still checks authorization before looking at the URLs', async () => {
+      prisma.shipment.findUnique.mockResolvedValue(mockShipment);
+      await expect(service.submitProofOfPickup('acc-other', 'ship-1', { photos: ['javascript:x'] })).rejects.toThrow(ForbiddenException);
+    });
+  });
+
   // ─── submitProofOfPickup ─────────────────────────────────────
 
   describe('submitProofOfPickup', () => {

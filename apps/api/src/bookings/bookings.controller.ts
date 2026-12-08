@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Param, Body, UseGuards } from '@nestjs/common';
+import { Controller, Post, Get, Param, Body, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { TransitionBookingDto } from './dto/booking.dto.js';
 import { BookingsService } from './bookings.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
@@ -12,7 +12,7 @@ export class BookingsController {
   @Post(':id/transition')
   async transition(
     @CurrentUser() user: any,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
     @Body() body: TransitionBookingDto
   ) {
     return this.bookingsService.transition(id, user.id, user.role, body.status, body.reason);
@@ -21,7 +21,7 @@ export class BookingsController {
   @Get(':id/events')
   async getEvents(
     @CurrentUser() user: any,
-    @Param('id') id: string
+    @Param('id', new ParseUUIDPipe()) id: string
   ) {
     return this.bookingsService.getEvents(id, user.id, user.role);
   }

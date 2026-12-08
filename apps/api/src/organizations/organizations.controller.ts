@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Body, Param, UseGuards } from '@nestjs/common';
+import { Controller, Post, Get, Body, Param, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { OrganizationsService } from './organizations.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../common/guards/roles.guard.js';
@@ -16,14 +16,14 @@ export class OrganizationsController {
   }
 
   @Get(':id')
-  async getOrg(@CurrentUser() user: any, @Param('id') id: string) {
+  async getOrg(@CurrentUser() user: any, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.organizationsService.getOrganization(id, user.id);
   }
 
   @Post(':id/members')
   async addMember(
     @CurrentUser() user: any,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
     @Body() body: AddMemberDto,
   ) {
     return this.organizationsService.addMember(id, user.id, body.accountId, body.role);

@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Param, Body, UseGuards } from '@nestjs/common';
+import { Controller, Post, Get, Param, Body, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { CreateRecurringTemplateDto, UploadShipmentsCsvDto } from './dto/business.dto.js';
 import { BusinessService } from './business.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
@@ -11,7 +11,7 @@ export class BusinessController {
 
   @Post(':orgId/imports')
   async uploadCsv(
-    @Param('orgId') orgId: string,
+    @Param('orgId', new ParseUUIDPipe()) orgId: string,
     @CurrentUser() user: any,
     @Body() body: UploadShipmentsCsvDto
   ) {
@@ -20,7 +20,7 @@ export class BusinessController {
 
   @Get(':orgId/imports')
   async getImports(
-    @Param('orgId') orgId: string,
+    @Param('orgId', new ParseUUIDPipe()) orgId: string,
     @CurrentUser() user: any
   ) {
     return this.businessService.getImportBatches(orgId, user.id);
@@ -28,7 +28,7 @@ export class BusinessController {
 
   @Post(':orgId/recurring')
   async createRecurring(
-    @Param('orgId') orgId: string,
+    @Param('orgId', new ParseUUIDPipe()) orgId: string,
     @CurrentUser() user: any,
     @Body() body: CreateRecurringTemplateDto
   ) {
@@ -37,7 +37,7 @@ export class BusinessController {
 
   @Get(':orgId/recurring')
   async getRecurring(
-    @Param('orgId') orgId: string,
+    @Param('orgId', new ParseUUIDPipe()) orgId: string,
     @CurrentUser() user: any
   ) {
     return this.businessService.getRecurringTemplates(orgId, user.id);
@@ -45,7 +45,7 @@ export class BusinessController {
 
   @Get(':orgId/shipments')
   async getShipments(
-    @Param('orgId') orgId: string,
+    @Param('orgId', new ParseUUIDPipe()) orgId: string,
     @CurrentUser() user: any
   ) {
     return this.businessService.getOrgShipments(orgId, user.id);

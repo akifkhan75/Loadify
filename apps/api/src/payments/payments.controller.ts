@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Param, Body, UseGuards, Headers, Req, BadRequestException } from '@nestjs/common';
+import { Controller, Post, Get, Param, Body, UseGuards, Headers, Req, BadRequestException, ParseUUIDPipe } from '@nestjs/common';
 import { PaymentsService } from './payments.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
@@ -57,7 +57,7 @@ export class PaymentsController {
   @Roles(Role.ADMIN)
   @RequirePermissions(Permissions.FINANCE_CASH_RECONCILE)
   @Post(':id/cash/reconcile')
-  async reconcileCash(@CurrentUser() user: any, @Param('id') id: string) {
+  async reconcileCash(@CurrentUser() user: any, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.paymentsService.reconcileCashPayment(id, user.id);
   }
 
@@ -65,7 +65,7 @@ export class PaymentsController {
   @Roles(Role.ADMIN)
   @RequirePermissions(Permissions.FINANCE_CASH_RECONCILE)
   @Post(':id/cash/settle')
-  async settleCash(@CurrentUser() user: any, @Param('id') id: string) {
+  async settleCash(@CurrentUser() user: any, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.paymentsService.settleCashPayment(id, user.id);
   }
 

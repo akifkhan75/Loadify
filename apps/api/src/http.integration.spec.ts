@@ -47,6 +47,11 @@ const token = (role = 'USER', id = 'u1', extra: Record<string, unknown> = {}) =>
 const setCookies = (res: { headers: any }): string[] => (res.headers['set-cookie'] as unknown as string[]) ?? [];
 const cookieValue = (res: { headers: any }, name: string): string =>
   setCookies(res).find((c) => c.startsWith(`${name}=`))!.split(';')[0].split('=')[1];
+const UUID = {
+  chat: '11111111-1111-4111-8111-111111111111',
+  payment: '22222222-2222-4222-8222-222222222222',
+  shipment: '33333333-3333-4333-8333-333333333333',
+};
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 
 describe('HTTP integration (real pipeline, mocked Prisma)', () => {
@@ -170,6 +175,23 @@ describe('HTTP integration (real pipeline, mocked Prisma)', () => {
       expect(data.pickupTime).toEqual(new Date('2030-01-01T10:00:00Z'));
     });
 
+    it('rejects non-UUID path ids with a 400 before any lookup', async () => {
+      prisma.chat.findUnique.mockClear();
+      const res = await request(http).get('/api/v1/chat/not-a-uuid').set('Authorization', `Bearer ${token()}`).expect(400);
+      expect(res.body.message).toMatch(/uuid/i);
+      expect(prisma.chat.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('bounds storage verify query parameters', async () => {
+      await request(http).get('/api/v1/storage/verify').set('Authorization', `Bearer ${token()}`).expect(400);
+      const ok = await request(http)
+        .get('/api/v1/storage/verify')
+        .query({ objectKey: 'uploads/a.png', op: 'upload', exp: '1', sig: 'abc' })
+        .set('Authorization', `Bearer ${token()}`)
+        .expect(200);
+      expect(ok.body).toEqual({ valid: false });
+    });
+
     it('rejects a malformed login body', async () => {
       await request(http).post('/api/v1/auth/login').send({}).expect(400);
     });
@@ -186,19 +208,19 @@ describe('HTTP integration (real pipeline, mocked Prisma)', () => {
 
     it('chat: participants only, and the sender is always the caller', async () => {
       prisma.chat.findUnique.mockResolvedValue({ id: 'c1', shipment: { user: { accountId: 'cust' }, driver: { accountId: 'drv' } } });
-      await request(http).get('/api/v1/chat/c1').set('Authorization', `Bearer ${token('USER', 'stranger')}`).expect(403);
+      await request(http).get(`/api/v1/chat/${UUID.chat}`).set('Authorization', `Bearer ${token('USER', 'stranger')}`).expect(403);
       prisma.chatMessage.create.mockResolvedValue({ id: 'm1' });
       await request(http)
-        .post('/api/v1/chat/c1/message')
+        .post(`/api/v1/chat/${UUID.chat}/message`)
         .set('Authorization', `Bearer ${token('USER', 'cust')}`)
         .send({ text: 'hello', senderId: 'drv' })
         .expect(201);
-      expect(prisma.chatMessage.create.mock.calls[0][0].data).toEqual({ chatId: 'c1', senderId: 'cust', text: 'hello' });
+      expect(prisma.chatMessage.create.mock.calls[0][0].data).toEqual({ chatId: UUID.chat, senderId: 'cust', text: 'hello' });
     });
 
     describe('admin finance actions (cash reconcile)', () => {
       const call = (role: string, id = 'adm1', extra: Record<string, unknown> = {}) =>
-        request(http).post('/api/v1/payments/p1/cash/reconcile').set('Authorization', `Bearer ${token(role, id, extra)}`);
+        request(http).post(`/api/v1/payments/${UUID.payment}/cash/reconcile`).set('Authorization', `Bearer ${token(role, id, extra)}`);
 
       it('forbids non-admins', async () => {
         await call('USER').expect(403);

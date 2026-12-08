@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SupportCaseType, SupportCaseStatus, Role, ShipmentStatus } from '@prisma/client';
+import { assertStoredFileUrl } from '../common/security/url-safety.js';
 
 @Injectable()
 export class SupportService {
@@ -12,10 +13,13 @@ export class SupportService {
       if (!shipment) throw new NotFoundException('Shipment not found');
     }
 
+    const evidenceUrl = data.evidenceUrl ? assertStoredFileUrl(data.evidenceUrl) : undefined;
+
     return this.prisma.supportCase.create({
       data: {
         accountId,
         ...data,
+        evidenceUrl,
       }
     });
   }

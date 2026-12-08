@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Body, Param, UseGuards } from '@nestjs/common';
+import { Controller, Post, Get, Body, Param, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { CreateVehicleDto, UploadVehicleDocumentDto } from './dto/vehicle.dto.js';
 import { VehiclesService } from './vehicles.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
@@ -27,7 +27,7 @@ export class VehiclesController {
   @Post(':id/documents')
   async uploadDocument(
     @CurrentUser() user: any,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
     @Body() body: UploadVehicleDocumentDto,
   ) {
     return this.vehiclesService.uploadDocument(user.id, id, body.type, body.fileUrl, new Date(body.expiresAt));
@@ -36,7 +36,7 @@ export class VehiclesController {
   @UseGuards(JwtAuthGuard, RolesGuard, AdminIpAllowlistGuard, MfaGuard)
   @Roles(Role.ADMIN)
   @Post(':id/approve')
-  async approveVehicle(@CurrentUser() admin: any, @Param('id') id: string) {
+  async approveVehicle(@CurrentUser() admin: any, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.vehiclesService.approveVehicle(admin.id, id);
   }
 }

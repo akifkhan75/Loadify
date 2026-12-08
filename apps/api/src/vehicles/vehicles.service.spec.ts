@@ -1,4 +1,4 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { VehiclesService } from './vehicles.service.js';
 
 describe('VehiclesService', () => {
@@ -52,32 +52,37 @@ describe('VehiclesService', () => {
 
     it('404s on an unknown vehicle', async () => {
       prisma.vehicle.findUnique.mockResolvedValue(null);
-      await expect(service.uploadDocument('u', 'v', 'INSURANCE' as any, 'url', exp)).rejects.toThrow(NotFoundException);
+      await expect(service.uploadDocument('u', 'v', 'INSURANCE' as any, 'https://cdn.example.com/doc.pdf', exp)).rejects.toThrow(NotFoundException);
+    });
+
+    it.each(['javascript:alert(1)', 'not a url', 'http://169.254.169.254/latest', '/uploads/../../etc/passwd'])('rejects unsafe file URL %s before touching the database', async (url) => {
+      await expect(service.uploadDocument('u', 'v', 'INSURANCE' as any, url, exp)).rejects.toThrow(BadRequestException);
+      expect(prisma.vehicle.findUnique).not.toHaveBeenCalled();
     });
 
     it('lets the owner upload', async () => {
       prisma.vehicle.findUnique.mockResolvedValue({ ownerId: 'u' });
-      await service.uploadDocument('u', 'v', 'INSURANCE' as any, 'url', exp);
+      await service.uploadDocument('u', 'v', 'INSURANCE' as any, 'https://cdn.example.com/doc.pdf', exp);
       expect(prisma.vehicleDocument.create).toHaveBeenCalledWith({
-        data: { vehicleId: 'v', documentType: 'INSURANCE', fileUrl: 'url', expiresAt: exp },
+        data: { vehicleId: 'v', documentType: 'INSURANCE', fileUrl: 'https://cdn.example.com/doc.pdf', expiresAt: exp },
       });
     });
 
     it('rejects a stranger on a personally-owned vehicle', async () => {
       prisma.vehicle.findUnique.mockResolvedValue({ ownerId: 'other', organizationId: null });
-      await expect(service.uploadDocument('u', 'v', 'INSURANCE' as any, 'url', exp)).rejects.toThrow(ForbiddenException);
+      await expect(service.uploadDocument('u', 'v', 'INSURANCE' as any, 'https://cdn.example.com/doc.pdf', exp)).rejects.toThrow(ForbiddenException);
     });
 
     it('rejects a non-member of the owning organization', async () => {
       prisma.vehicle.findUnique.mockResolvedValue({ ownerId: 'other', organizationId: 'o1' });
       prisma.organizationMembership.findUnique.mockResolvedValue(null);
-      await expect(service.uploadDocument('u', 'v', 'INSURANCE' as any, 'url', exp)).rejects.toThrow(ForbiddenException);
+      await expect(service.uploadDocument('u', 'v', 'INSURANCE' as any, 'https://cdn.example.com/doc.pdf', exp)).rejects.toThrow(ForbiddenException);
     });
 
     it('allows an organization member', async () => {
       prisma.vehicle.findUnique.mockResolvedValue({ ownerId: 'other', organizationId: 'o1' });
       prisma.organizationMembership.findUnique.mockResolvedValue({ role: 'MEMBER' });
-      await service.uploadDocument('u', 'v', 'INSURANCE' as any, 'url', exp);
+      await service.uploadDocument('u', 'v', 'INSURANCE' as any, 'https://cdn.example.com/doc.pdf', exp);
       expect(prisma.vehicleDocument.create).toHaveBeenCalled();
     });
   });

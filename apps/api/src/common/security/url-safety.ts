@@ -16,6 +16,33 @@ const PRIVATE_HOST_PATTERNS = [
   /^metadata\.google\.internal$/i,
 ];
 
+/** Hosts our own object storage serves files from, read from the environment. */
+export function storageAllowedHostsFromEnv(
+  env: { STORAGE_PUBLIC_HOST?: string; STORAGE_ENDPOINT?: string } = process.env,
+): string[] {
+  const hosts: string[] = [];
+  if (env.STORAGE_PUBLIC_HOST) hosts.push(env.STORAGE_PUBLIC_HOST);
+  if (env.STORAGE_ENDPOINT) {
+    try {
+      hosts.push(new URL(env.STORAGE_ENDPOINT).hostname);
+    } catch {
+      /* ignore malformed endpoint */
+    }
+  }
+  return hosts;
+}
+
+/**
+ * Validates a user-supplied reference to a stored file (evidence, photo, signature, document).
+ * Blocks non-http(s) schemes (e.g. javascript:), private/internal hosts and path traversal, and,
+ * when object storage is configured, restricts URLs to the storage hosts.
+ */
+export function assertStoredFileUrl(raw: unknown): string {
+  if (typeof raw !== 'string') throw new BadRequestException('A file URL string is required');
+  const hosts = storageAllowedHostsFromEnv();
+  return assertSafeExternalUrl(raw, hosts.length > 0 ? hosts : undefined);
+}
+
 export function assertSafeExternalUrl(raw: string, allowedHosts?: string[]): string {
   const trimmed = raw.trim();
   if (!trimmed) throw new BadRequestException('URL is required');

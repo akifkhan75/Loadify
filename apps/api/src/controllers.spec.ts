@@ -246,7 +246,7 @@ describe('thin controllers pass the authenticated identity, never a client-suppl
     expect(s.createSignedUrl).toHaveBeenCalledWith('uploads/k', 'upload');
     c.presign({ filename: 'a.png', mimeType: 'image/png', sizeBytes: 5, operation: 'upload', prefix: 'documents' });
     expect(s.newObjectKey).toHaveBeenLastCalledWith('documents', 'a.png');
-    expect(c.verify('k', 'upload', '1', 's')).toEqual({ valid: true });
+    expect(c.verify({ objectKey: 'k', op: 'upload', exp: '1', sig: 's' })).toEqual({ valid: true });
     expect(guardNames(StorageController)).toEqual(['JwtAuthGuard']);
   });
 });

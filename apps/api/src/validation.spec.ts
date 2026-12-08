@@ -37,6 +37,8 @@ import { RespondToRequestDto } from './driver/dto/driver.dto.js';
 import { CreateRecurringTemplateDto, UploadShipmentsCsvDto } from './business/dto/business.dto.js';
 import { SendMessageDto } from './chat/dto/chat.dto.js';
 import { isIanaTimezone } from './common/validation/iana-timezone.js';
+import { VerifySignedUrlQueryDto } from './storage/dto/storage-query.dto.js';
+import { ParseUUIDPipe } from '@nestjs/common';
 
 const pipe = new ValidationPipe({ whitelist: true, transform: true });
 const meta = (metatype: any): ArgumentMetadata => ({ type: 'body', metatype });
@@ -97,6 +99,57 @@ describe('every @Body() is a validated DTO class', () => {
     const found = bodyParamTypes(Sloppy);
     expect(found).toHaveLength(1);
     expect(isUnvalidated(found[0].type)).toBe(true);
+  });
+});
+
+describe('every id path parameter is UUID-validated', () => {
+  const controllers: any[] = [
+    AuthController, BookingsController, BusinessController, CargoController, ChatController, CountriesController,
+    DriverController, OffersController, OrganizationsController, PaymentsController, ShipmentsController,
+    SupportController, TrackingController, VehiclesController, VerificationsController,
+  ];
+
+  function idParams(controller: any): { where: string; name: string; pipes: any[] }[] {
+    const found: { where: string; name: string; pipes: any[] }[] = [];
+    for (const method of Object.getOwnPropertyNames(controller.prototype)) {
+      if (method === 'constructor') continue;
+      const args = Reflect.getMetadata(ROUTE_ARGS_METADATA, controller, method) ?? {};
+      for (const [key, value] of Object.entries<any>(args)) {
+        if (Number(key.split(':')[0]) !== RouteParamtypes.PARAM) continue;
+        if (typeof value.data === 'string' && /^(id|\w+Id)$/.test(value.data)) {
+          found.push({ where: `${controller.name}.${method}`, name: value.data, pipes: value.pipes ?? [] });
+        }
+      }
+    }
+    return found;
+  }
+
+  it.each(controllers.map((c) => [c.name, c]))('%s', (_n, controller) => {
+    const offenders = idParams(controller)
+      .filter(({ pipes }) => !pipes.some((p: any) => p instanceof ParseUUIDPipe))
+      .map((o) => `${o.where}(${o.name})`);
+    expect(offenders).toEqual([]);
+  });
+
+  it('actually inspects the id params (guard against a vacuous pass)', () => {
+    expect(controllers.flatMap(idParams).length).toBeGreaterThanOrEqual(25);
+  });
+
+  it('ParseUUIDPipe rejects non-UUIDs with a 400', async () => {
+    const p = new ParseUUIDPipe();
+    await expect(p.transform("1; DROP TABLE", { type: 'param' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(p.transform('active-job-1', { type: 'param' })).rejects.toBeInstanceOf(BadRequestException);
+    expect(await p.transform('33333333-3333-4333-8333-333333333333', { type: 'param' })).toBe('33333333-3333-4333-8333-333333333333');
+  });
+});
+
+describe('storage verify query', () => {
+  it('requires bounded strings', async () => {
+    const q = (v: unknown) => pipe.transform(v, { type: 'query', metatype: VerifySignedUrlQueryDto });
+    expect(await q({ objectKey: 'k', op: 'upload', exp: '1', sig: 'abc' })).toBeDefined();
+    await expect(q({ objectKey: 'k', op: 'upload', exp: '1' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(q({ objectKey: 'x'.repeat(513), op: 'u', exp: '1', sig: 's' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(q({ objectKey: ['a', 'b'], op: 'u', exp: '1', sig: 's' })).rejects.toBeInstanceOf(BadRequestException);
   });
 });
 

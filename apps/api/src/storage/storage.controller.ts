@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { VerifySignedUrlQueryDto } from './dto/storage-query.dto.js';
 import { StorageService } from './storage.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { IsIn, IsInt, IsPositive, IsString, Max } from 'class-validator';
@@ -35,12 +36,7 @@ export class StorageController {
   }
 
   @Get('verify')
-  verify(
-    @Query('objectKey') objectKey: string,
-    @Query('op') op: string,
-    @Query('exp') exp: string,
-    @Query('sig') sig: string,
-  ) {
-    return { valid: this.storage.verifySignedUrl(objectKey, op, exp, sig) };
+  verify(@Query() q: VerifySignedUrlQueryDto) {
+    return { valid: this.storage.verifySignedUrl(q.objectKey, q.op, q.exp, q.sig) };
   }
 }

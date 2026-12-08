@@ -5,7 +5,7 @@ import { IdempotencyInterceptor } from './interceptors/idempotency.interceptor.j
 import { RequestIdMiddleware, resolveRequestId } from './middleware/request-id.middleware.js';
 import { HttpExceptionFilter } from './filters/http-exception.filter.js';
 import { validateEnv, getEnv } from './config/env.js';
-import { assertSafeExternalUrl } from './security/url-safety.js';
+import { assertSafeExternalUrl, assertStoredFileUrl, storageAllowedHostsFromEnv } from './security/url-safety.js';
 import { initObservability } from './observability/telemetry.js';
 import { CurrentUser } from './decorators/current-user.decorator.js';
 
@@ -271,5 +271,34 @@ describe('CurrentUser decorator', () => {
     const meta = Reflect.getMetadata('__routeArguments__', T, 'handler');
     const factory = (Object.values(meta)[0] as any).factory;
     expect(factory(undefined, { switchToHttp: () => ({ getRequest: () => ({ user: { id: 'u1' } }) }) })).toEqual({ id: 'u1' });
+  });
+});
+
+describe('storage URL helpers', () => {
+  const saved = { h: process.env.STORAGE_PUBLIC_HOST, e: process.env.STORAGE_ENDPOINT };
+  afterEach(() => {
+    saved.h === undefined ? delete process.env.STORAGE_PUBLIC_HOST : (process.env.STORAGE_PUBLIC_HOST = saved.h);
+    saved.e === undefined ? delete process.env.STORAGE_ENDPOINT : (process.env.STORAGE_ENDPOINT = saved.e);
+  });
+
+  it('derives allowed hosts from the public host and endpoint, ignoring a malformed endpoint', () => {
+    expect(storageAllowedHostsFromEnv({})).toEqual([]);
+    expect(storageAllowedHostsFromEnv({ STORAGE_PUBLIC_HOST: 'cdn.x.com', STORAGE_ENDPOINT: 'https://s3.x.com:9000' })).toEqual(['cdn.x.com', 's3.x.com']);
+    expect(storageAllowedHostsFromEnv({ STORAGE_ENDPOINT: 'nope' })).toEqual([]);
+  });
+
+  it('assertStoredFileUrl rejects non-strings and unsafe URLs, and accepts public URLs when storage is unconfigured', () => {
+    delete process.env.STORAGE_PUBLIC_HOST;
+    delete process.env.STORAGE_ENDPOINT;
+    expect(() => assertStoredFileUrl(42)).toThrow('file URL string');
+    expect(() => assertStoredFileUrl('javascript:alert(1)')).toThrow(BadRequestException);
+    expect(assertStoredFileUrl(' https://anywhere.example/a.png ')).toBe('https://anywhere.example/a.png');
+  });
+
+  it('restricts URLs to the storage hosts once object storage is configured', () => {
+    process.env.STORAGE_PUBLIC_HOST = 'cdn.loadify.pk';
+    expect(assertStoredFileUrl('https://cdn.loadify.pk/a.png')).toBe('https://cdn.loadify.pk/a.png');
+    expect(assertStoredFileUrl('/uploads/a.png')).toBe('/uploads/a.png');
+    expect(() => assertStoredFileUrl('https://attacker.example/a.png')).toThrow('allowlist');
   });
 });

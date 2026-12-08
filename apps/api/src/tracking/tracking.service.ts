@@ -1,5 +1,6 @@
 import { Injectable, ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { assertStoredFileUrl } from '../common/security/url-safety.js';
 
 /** Statuses during which live location may be captured and shown. */
 export const LIVE_TRACKING_STATUSES: readonly string[] = ['ACCEPTED', 'DISPATCHED', 'ARRIVED', 'LOADING', 'IN_TRANSIT'];
@@ -63,6 +64,7 @@ export class TrackingService {
     const shipment = await this.prisma.shipment.findUnique({ where: { id: shipmentId }, include: { driver: true } });
     if (!shipment || shipment.driver?.accountId !== driverAccountId) throw new ForbiddenException();
 
+    const photos = (data.photos || []).map((u) => assertStoredFileUrl(u));
     const existing = await this.prisma.proofOfPickup.findUnique({ where: { shipmentId } });
     if (existing) throw new BadRequestException('Proof of pickup already submitted');
 
@@ -76,7 +78,7 @@ export class TrackingService {
         shipmentId,
         otpUsed,
         otpProvided: data.otpProvided,
-        photos: data.photos || [],
+        photos,
         notes: data.notes
       }
     });
@@ -86,6 +88,8 @@ export class TrackingService {
     const shipment = await this.prisma.shipment.findUnique({ where: { id: shipmentId }, include: { driver: true } });
     if (!shipment || shipment.driver?.accountId !== driverAccountId) throw new ForbiddenException();
 
+    const photos = (data.photos || []).map((u) => assertStoredFileUrl(u));
+    const signatureUrl = data.signatureUrl ? assertStoredFileUrl(data.signatureUrl) : undefined;
     const existing = await this.prisma.proofOfDelivery.findUnique({ where: { shipmentId } });
     if (existing) throw new BadRequestException('Proof of delivery already submitted');
 
@@ -99,8 +103,8 @@ export class TrackingService {
         shipmentId,
         otpUsed,
         otpProvided: data.otpProvided,
-        photos: data.photos || [],
-        signatureUrl: data.signatureUrl,
+        photos,
+        signatureUrl,
         notes: data.notes
       }
     });

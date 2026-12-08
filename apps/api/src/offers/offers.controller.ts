@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Param, Body, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Param, Body, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { DriverCounterOfferDto } from './dto/offer.dto.js';
 import { OffersService } from './offers.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
@@ -17,7 +17,7 @@ export class OffersController {
   @Post(':id/driver-counter')
   async driverCounterOffer(
     @CurrentUser() user: any,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
     @Body() body: DriverCounterOfferDto
   ) {
     return this.offersService.driverCounterOffer(
@@ -30,12 +30,12 @@ export class OffersController {
   }
 
   @Post(':id/driver-accept')
-  async driverAcceptOffer(@CurrentUser() user: any, @Param('id') id: string) {
+  async driverAcceptOffer(@CurrentUser() user: any, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.offersService.driverAcceptOffer(user.id, id);
   }
 
   @Post(':id/user-accept')
-  async userAcceptOffer(@CurrentUser() user: any, @Param('id') id: string) {
+  async userAcceptOffer(@CurrentUser() user: any, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.offersService.userAcceptOffer(user.id, id);
   }
 }

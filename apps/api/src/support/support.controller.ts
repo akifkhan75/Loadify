@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Patch, Param, Body, UseGuards } from '@nestjs/common';
+import { Controller, Post, Get, Patch, Param, Body, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { CreateReviewDto, CreateSupportCaseDto, ModerateReviewDto, UpdateSupportCaseDto } from './dto/support.dto.js';
 import { SupportService } from './support.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
@@ -27,7 +27,7 @@ export class SupportController {
   @UseGuards(AdminIpAllowlistGuard, MfaGuard)
   @Patch('cases/:id')
   async updateCase(
-    @Param('id') caseId: string,
+    @Param('id', new ParseUUIDPipe()) caseId: string,
     @CurrentUser() user: any,
     @Body() body: UpdateSupportCaseDto
   ) {
@@ -45,7 +45,7 @@ export class SupportController {
   @UseGuards(JwtAuthGuard, AdminIpAllowlistGuard, MfaGuard)
   @Patch('reviews/:id/moderate')
   async moderateReview(
-    @Param('id') reviewId: string,
+    @Param('id', new ParseUUIDPipe()) reviewId: string,
     @CurrentUser() user: any,
     @Body() body: ModerateReviewDto
   ) {

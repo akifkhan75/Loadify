@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Param, Body, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Param, Body, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { CreateCountryDto, UpdateCountryDto } from './dto/country.dto.js';
 import { CountriesService } from './countries.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
@@ -32,7 +32,7 @@ export class CountriesController {
   @UseGuards(JwtAuthGuard, AdminIpAllowlistGuard, MfaGuard)
   @Patch(':id')
   async updateCountry(
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
     @CurrentUser() user: any,
     @Body() body: UpdateCountryDto
   ) {

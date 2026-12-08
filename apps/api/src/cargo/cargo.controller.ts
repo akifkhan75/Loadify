@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Param, UseGuards, Get } from '@nestjs/common';
+import { Controller, Post, Body, Param, UseGuards, Get, ParseUUIDPipe } from '@nestjs/common';
 import { CargoProfileDto } from './dto/cargo.dto.js';
 import { CargoService } from './cargo.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
@@ -12,7 +12,7 @@ export class CargoController {
   @Post(':shipmentId')
   async createCargoProfile(
     @CurrentUser() user: any,
-    @Param('shipmentId') shipmentId: string,
+    @Param('shipmentId', new ParseUUIDPipe()) shipmentId: string,
     @Body() body: CargoProfileDto,
   ) {
     return this.cargoService.createCargoProfile(user.id, shipmentId, body);
@@ -20,8 +20,8 @@ export class CargoController {
 
   @Get(':id/compatibility/:categoryId')
   async checkCompatibility(
-    @Param('id') id: string,
-    @Param('categoryId') categoryId: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('categoryId', new ParseUUIDPipe()) categoryId: string,
   ) {
     return this.cargoService.checkCompatibility(id, categoryId);
   }

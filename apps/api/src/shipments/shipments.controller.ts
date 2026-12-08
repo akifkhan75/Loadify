@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Param, UseGuards, Get } from '@nestjs/common';
+import { Controller, Post, Body, Param, UseGuards, Get, ParseUUIDPipe } from '@nestjs/common';
 import { CreateShipmentDto, SaveLocationDto } from './dto/shipment.dto.js';
 import { ShipmentsService } from './shipments.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
@@ -16,12 +16,12 @@ export class ShipmentsController {
   }
 
   @Post(':id/quote')
-  async requestQuote(@CurrentUser() user: any, @Param('id') id: string) {
+  async requestQuote(@CurrentUser() user: any, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.shipmentsService.requestQuote(user.id, id);
   }
 
   @Post(':id/confirm')
-  async confirmShipment(@CurrentUser() user: any, @Param('id') id: string) {
+  async confirmShipment(@CurrentUser() user: any, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.shipmentsService.confirmShipment(user.id, id);
   }
 

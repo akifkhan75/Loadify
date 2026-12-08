@@ -1,16 +1,4 @@
-import {
-  Controller,
-  Post,
-  Get,
-  Delete,
-  Body,
-  Param,
-  HttpCode,
-  HttpStatus,
-  Req,
-  Res,
-  UseGuards,
-} from '@nestjs/common';
+import { Controller, Post, Get, Delete, Body, Param, HttpCode, HttpStatus, Req, Res, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import * as crypto from 'crypto';
 import { AuthService } from './auth.service.js';
@@ -145,7 +133,7 @@ export class AuthController {
 
   @UseGuards(JwtAuthGuard)
   @Delete('sessions/:id')
-  async revokeSession(@CurrentUser() user: any, @Param('id') id: string) {
+  async revokeSession(@CurrentUser() user: any, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.authService.revokeSession(user.id, id);
   }
 

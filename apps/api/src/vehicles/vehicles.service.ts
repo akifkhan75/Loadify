@@ -1,6 +1,7 @@
 import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { VehicleStatus, DocumentType } from '@prisma/client';
+import { assertStoredFileUrl } from '../common/security/url-safety.js';
 
 @Injectable()
 export class VehiclesService {
@@ -53,6 +54,7 @@ export class VehiclesService {
   }
 
   async uploadDocument(userId: string, vehicleId: string, type: DocumentType, fileUrl: string, expiresAt: Date) {
+    const safeFileUrl = assertStoredFileUrl(fileUrl);
     const vehicle = await this.prisma.vehicle.findUnique({ where: { id: vehicleId } });
     if (!vehicle) throw new NotFoundException('Vehicle not found');
 
@@ -69,7 +71,7 @@ export class VehiclesService {
       data: {
         vehicleId,
         documentType: type,
-        fileUrl,
+        fileUrl: safeFileUrl,
         expiresAt,
       },
     });

@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Param, Body, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Param, Body, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ProofOfDeliveryDto, ProofOfPickupDto } from './dto/proof.dto.js';
 import { TrackingService } from './tracking.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
@@ -10,14 +10,14 @@ export class TrackingController {
   constructor(private readonly trackingService: TrackingService) {}
 
   @Get('shipment/:id/location')
-  async getLatestLocation(@CurrentUser() user: any, @Param('id') id: string) {
+  async getLatestLocation(@CurrentUser() user: any, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.trackingService.getLatestLocation(user.id, id);
   }
 
   @Post('shipment/:id/pod/pickup')
   async submitProofOfPickup(
     @CurrentUser() user: any,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
     @Body() body: ProofOfPickupDto
   ) {
     const { otpCode, ...rest } = body;
@@ -27,7 +27,7 @@ export class TrackingController {
   @Post('shipment/:id/pod/delivery')
   async submitProofOfDelivery(
     @CurrentUser() user: any,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
     @Body() body: ProofOfDeliveryDto
   ) {
     const { otpCode, ...rest } = body;

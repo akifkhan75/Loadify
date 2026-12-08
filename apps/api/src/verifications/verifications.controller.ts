@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Body, Param, UseGuards } from '@nestjs/common';
+import { Controller, Post, Get, Body, Param, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { VerificationsService } from './verifications.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../common/guards/roles.guard.js';
@@ -33,7 +33,7 @@ export class VerificationsController {
   @Post(':id/review')
   async reviewDocument(
     @CurrentUser() admin: any,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
     @Body() body: ReviewDocumentDto,
   ) {
     return this.verificationsService.reviewDocument(admin.id, id, body.status, body.reason);

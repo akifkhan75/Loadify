@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { getEnv } from '../common/config/env.js';
+import { storageAllowedHostsFromEnv } from '../common/security/url-safety.js';
 
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
 const MAX_BYTES = 10 * 1024 * 1024; // 10 MiB
@@ -21,17 +22,7 @@ export class StorageService {
   private readonly virusScanner: VirusScanHook = new NoopVirusScanner();
 
   getAllowedHosts(): string[] {
-    const env = getEnv();
-    const hosts: string[] = [];
-    if (env.STORAGE_PUBLIC_HOST) hosts.push(env.STORAGE_PUBLIC_HOST);
-    if (env.STORAGE_ENDPOINT) {
-      try {
-        hosts.push(new URL(env.STORAGE_ENDPOINT).hostname);
-      } catch {
-        /* ignore */
-      }
-    }
-    return hosts;
+    return storageAllowedHostsFromEnv(getEnv());
   }
 
   validateUploadMeta(mimeType: string, sizeBytes: number) {

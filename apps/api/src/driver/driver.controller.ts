@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { RespondToRequestDto } from './dto/driver.dto.js';
 import { DriverService } from './driver.service.js';
@@ -19,7 +19,7 @@ export class DriverController {
   }
 
   @Post('requests/:requestId/respond')
-  async respondToRequest(@Param('requestId') requestId: string, @Body() body: RespondToRequestDto) {
+  async respondToRequest(@Param('requestId', new ParseUUIDPipe()) requestId: string, @Body() body: RespondToRequestDto) {
     return this.driverService.respondToRequest(requestId, body.response, body.newTime);
   }
 }

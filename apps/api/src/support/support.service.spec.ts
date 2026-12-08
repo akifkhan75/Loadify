@@ -29,6 +29,16 @@ describe('SupportService', () => {
       await expect(service.createCase('a1', { ...base, shipmentId: 'x' })).rejects.toThrow(NotFoundException);
     });
 
+    it.each(['javascript:alert(document.cookie)', 'data:text/html;base64,AAAA', 'http://localhost:8080/x', 'not a url'])('rejects unsafe evidence URL %s', async (evidenceUrl) => {
+      await expect(service.createCase('a1', { ...base, evidenceUrl })).rejects.toThrow(BadRequestException);
+      expect(prisma.supportCase.create).not.toHaveBeenCalled();
+    });
+
+    it('stores a safe evidence URL (trimmed)', async () => {
+      await service.createCase('a1', { ...base, evidenceUrl: '  https://cdn.example.com/e.png ' });
+      expect(prisma.supportCase.create.mock.calls[0][0].data.evidenceUrl).toBe('https://cdn.example.com/e.png');
+    });
+
     it('accepts a known shipment', async () => {
       prisma.shipment.findUnique.mockResolvedValue({ id: 's1' });
       await service.createCase('a1', { ...base, shipmentId: 's1' });
