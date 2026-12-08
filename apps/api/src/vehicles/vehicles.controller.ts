@@ -4,6 +4,8 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../common/guards/roles.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
+import { MfaGuard } from '../common/guards/mfa.guard.js';
+import { AdminIpAllowlistGuard } from '../common/guards/admin-ip.guard.js';
 import { Role, DocumentType } from '@prisma/client';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -30,6 +32,7 @@ export class VehiclesController {
     return this.vehiclesService.uploadDocument(user.id, id, body.type, body.fileUrl, new Date(body.expiresAt));
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard, AdminIpAllowlistGuard, MfaGuard)
   @Roles(Role.ADMIN)
   @Post(':id/approve')
   async approveVehicle(@CurrentUser() admin: any, @Param('id') id: string) {

@@ -13,7 +13,9 @@ import * as jwt from 'jsonwebtoken';
 
 @WebSocketGateway({
   cors: {
-    origin: '*',
+    origin: process.env.CORS_ALLOWED_ORIGINS
+      ? process.env.CORS_ALLOWED_ORIGINS.split(',').map((o) => o.trim())
+      : ['http://localhost:3000', 'http://localhost:3001'],
   },
 })
 export class TrackingGateway implements OnGatewayConnection {
@@ -26,16 +28,20 @@ export class TrackingGateway implements OnGatewayConnection {
   ) {}
 
   async handleConnection(client: Socket) {
-    // For simplicity in this demo, we expect token in handshake query.
-    // In production, robust validation is required.
     const token = client.handshake.auth?.token || client.handshake.headers?.authorization?.split(' ')[1];
     if (!token) {
       client.disconnect();
       return;
     }
 
+    const secret = process.env.JWT_SECRET;
+    if (!secret) {
+      client.disconnect();
+      return;
+    }
+
     try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'super_secret') as any;
+      const decoded = jwt.verify(token, secret) as any;
       client.data.user = decoded;
     } catch (e) {
       client.disconnect();

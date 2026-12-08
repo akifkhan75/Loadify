@@ -1,8 +1,9 @@
-import { Controller, Post, Get, Param, Body, UseGuards, Headers, BadRequestException } from '@nestjs/common';
+import { Controller, Post, Get, Param, Body, UseGuards, Headers, Req, BadRequestException, RawBodyRequest } from '@nestjs/common';
 import { PaymentsService } from './payments.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { PaymentMethod } from '@prisma/client';
+import type { Request } from 'express';
 
 @Controller('v1/payments')
 export class PaymentsController {
@@ -22,13 +23,17 @@ export class PaymentsController {
     @Param('provider') provider: string,
     @Headers('stripe-signature') stripeSig?: string,
     @Headers('x-signature') xSig?: string,
-    @Body() payload?: any
+    @Req() req?: RawBodyRequest<Request>,
+    @Body() parsedPayload?: any,
   ) {
     const signature = stripeSig || xSig;
     if (!signature) {
       throw new BadRequestException('Missing signature');
     }
-    return this.paymentsService.handleWebhook(provider, payload, signature);
+    // Use rawBody for signature verification (critical for Stripe HMAC),
+    // fall back to parsed body for non-Stripe providers.
+    const rawBody = req?.rawBody;
+    return this.paymentsService.handleWebhook(provider, parsedPayload, signature, rawBody);
   }
 
   @UseGuards(JwtAuthGuard)

@@ -45,13 +45,69 @@ export class OffersService {
     const driver = await this.prisma.driverProfile.findUnique({ where: { accountId } });
     if (!driver) throw new ForbiddenException();
 
-    const offer = await this.prisma.offer.findUnique({ where: { id: offerId } });
+    const offer = await this.prisma.offer.findUnique({
+      where: { id: offerId },
+      include: {
+        shipment: true,
+        versions: { orderBy: { createdAt: 'desc' }, take: 1 },
+      },
+    });
     if (!offer || offer.driverId !== driver.id) throw new ForbiddenException();
 
-    // Driver accepts the latest terms (proposed by USER)
-    return this.prisma.offer.update({
-      where: { id: offerId },
-      data: { status: OfferStatus.ACCEPTED }
+    // Offer must be in an actionable state
+    if (offer.status !== OfferStatus.PENDING && offer.status !== OfferStatus.COUNTERED) {
+      throw new BadRequestException(`Offer is not in an actionable state: ${offer.status}`);
+    }
+
+    // Check expiry of the latest version
+    const latestVersion = offer.versions[0];
+    if (latestVersion?.expiresAt && latestVersion.expiresAt < new Date()) {
+      throw new BadRequestException('This offer version has expired');
+    }
+
+    // Driver accepts the latest terms (proposed by USER) — transactional with shipment check
+    return this.prisma.$transaction(async (tx) => {
+      // Atomically assign the driver to the shipment (single-winner enforcement)
+      const affected = await tx.shipment.updateMany({
+        where: {
+          id: offer.shipmentId,
+          status: ShipmentStatus.PENDING,
+          driverId: null,
+        },
+        data: {
+          status: ShipmentStatus.ACCEPTED,
+          driverId: driver.id,
+        },
+      });
+
+      if (affected.count === 0) {
+        throw new BadRequestException('Shipment is already assigned to another driver or not available');
+      }
+
+      // Mark this offer as accepted
+      await tx.offer.update({
+        where: { id: offerId },
+        data: { status: OfferStatus.ACCEPTED },
+      });
+
+      if (latestVersion) {
+        await tx.offerVersion.update({
+          where: { id: latestVersion.id },
+          data: { isAccepted: true },
+        });
+      }
+
+      // Reject all sibling offers
+      await tx.offer.updateMany({
+        where: {
+          shipmentId: offer.shipmentId,
+          id: { not: offerId },
+          status: { in: [OfferStatus.PENDING, OfferStatus.COUNTERED] },
+        },
+        data: { status: OfferStatus.REJECTED },
+      });
+
+      return tx.shipment.findUniqueOrThrow({ where: { id: offer.shipmentId } });
     });
   }
 
@@ -59,13 +115,27 @@ export class OffersService {
     const userProfile = await this.prisma.userProfile.findUnique({ where: { accountId: userId } });
     if (!userProfile) throw new ForbiddenException();
 
-    const offer = await this.prisma.offer.findUnique({ 
+    const offer = await this.prisma.offer.findUnique({
       where: { id: offerId },
-      include: { shipment: true }
+      include: {
+        shipment: true,
+        versions: { orderBy: { createdAt: 'desc' }, take: 1 },
+      },
     });
-    
+
     if (!offer || offer.shipment.userId !== userProfile.id) {
       throw new ForbiddenException();
+    }
+
+    // Offer must be in an actionable state
+    if (offer.status !== OfferStatus.PENDING && offer.status !== OfferStatus.COUNTERED) {
+      throw new BadRequestException(`Offer is not in an actionable state: ${offer.status}`);
+    }
+
+    // Check expiry of the latest version
+    const latestVersion = offer.versions[0];
+    if (latestVersion?.expiresAt && latestVersion.expiresAt < new Date()) {
+      throw new BadRequestException('This offer version has expired');
     }
 
     // Transactional unique winner enforcement
@@ -87,10 +157,6 @@ export class OffersService {
         throw new BadRequestException('Shipment is already assigned to another driver or not available');
       }
 
-      const updatedShipment = await tx.shipment.findUniqueOrThrow({
-        where: { id: offer.shipmentId }
-      });
-
       // Update offer status
       await tx.offer.update({
         where: { id: offerId },
@@ -98,10 +164,6 @@ export class OffersService {
       });
 
       // Mark the latest version as accepted
-      const latestVersion = await tx.offerVersion.findFirst({
-        where: { offerId },
-        orderBy: { createdAt: 'desc' }
-      });
       if (latestVersion) {
         await tx.offerVersion.update({
           where: { id: latestVersion.id },
@@ -109,7 +171,19 @@ export class OffersService {
         });
       }
 
-      return updatedShipment;
+      // Reject all sibling offers
+      await tx.offer.updateMany({
+        where: {
+          shipmentId: offer.shipmentId,
+          id: { not: offerId },
+          status: { in: [OfferStatus.PENDING, OfferStatus.COUNTERED] },
+        },
+        data: { status: OfferStatus.REJECTED },
+      });
+
+      return tx.shipment.findUniqueOrThrow({
+        where: { id: offer.shipmentId }
+      });
     });
   }
 }

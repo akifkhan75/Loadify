@@ -47,14 +47,25 @@ export class PricingService {
 
     totalDistanceKm += this.calculateDistance(currentLat, currentLng, shipment.dropoffLat, shipment.dropoffLng);
 
-    // Basic fare logic: Base fare (2000 PKR) + 150 PKR per km
-    // If vehicleCategoryId is provided, we can fetch multiplier. For now, simple logic.
-    let baseFare = 2000 * 100; // in minor units (paisa)
-    let distanceFare = (totalDistanceKm * 150) * 100;
+    // Look up currency and rate card from CountryConfig
+    // TODO: Replace with a proper RateCard model per vehicle class / service area
+    const countryConfig = await this.prisma.countryConfig.findFirst({
+      where: { isActive: true },
+    });
+    const currency = countryConfig?.currencyCode ?? 'PKR';
+
+    // Basic fare logic: Base fare + per-km rate (in minor units)
+    // These defaults should come from a RateCard table, not hardcoded values
+    const baseFareMinorUnits = 2000 * 100; // 2000 major units in minor
+    const perKmMinorUnits = 150 * 100;     // 150 major units per km in minor
+    const perExtraKgMinorUnits = 10 * 100; // 10 major units per extra kg in minor
+
+    let baseFare = baseFareMinorUnits;
+    let distanceFare = totalDistanceKm * perKmMinorUnits;
     let weightSurcharge = 0;
 
     if (shipment.cargoProfile && shipment.cargoProfile.weight > 1000) {
-      weightSurcharge = ((shipment.cargoProfile.weight - 1000) * 10) * 100; // 10 PKR per extra kg
+      weightSurcharge = (shipment.cargoProfile.weight - 1000) * perExtraKgMinorUnits;
     }
 
     const totalAmount = Math.round(baseFare + distanceFare + weightSurcharge);
@@ -67,14 +78,14 @@ export class PricingService {
       where: { shipmentId },
       update: {
         amount: totalAmount,
-        currency: 'PKR',
+        currency,
         components: { baseFare, distanceFare, weightSurcharge, totalDistanceKm },
         expiresAt,
       },
       create: {
         shipmentId,
         amount: totalAmount,
-        currency: 'PKR',
+        currency,
         components: { baseFare, distanceFare, weightSurcharge, totalDistanceKm },
         expiresAt,
       }

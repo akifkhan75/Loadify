@@ -2,15 +2,25 @@ import { Injectable, BadRequestException, NotFoundException, ForbiddenException 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PaymentMethod, PaymentStatus, LedgerEntryType, OfferStatus, ShipmentStatus } from '@prisma/client';
 import crypto from 'node:crypto';
+import { createPaymentProvider, type PaymentProvider } from './providers/payment-provider.js';
 
 @Injectable()
 export class PaymentsService {
+  private readonly provider: PaymentProvider = createPaymentProvider();
+
   constructor(private prisma: PrismaService) {}
 
-  verifyWebhookSignature(payload: any, signature: string): boolean {
+  /** Maximum webhook timestamp age in seconds (5 minutes). */
+  private static readonly WEBHOOK_TIMESTAMP_TOLERANCE_SEC = 300;
+
+  verifyWebhookSignature(payloadBytes: string | Buffer, signature: string): boolean {
     if (!signature) return false;
-    const secret = process.env.STRIPE_WEBHOOK_SECRET || process.env.WEBHOOK_SECRET || 'whsec_loadify_test_secret_pakistan_2026';
-    const payloadStr = typeof payload === 'string' ? payload : JSON.stringify(payload);
+    const secret = process.env.STRIPE_WEBHOOK_SECRET || process.env.WEBHOOK_SECRET;
+    if (!secret) {
+      throw new BadRequestException('Webhook secret is not configured');
+    }
+    // payloadBytes MUST be the raw HTTP body (string or Buffer), not a re-serialized object.
+    const payloadStr = typeof payloadBytes === 'string' ? payloadBytes : payloadBytes.toString('utf8');
 
     // Support Stripe format: t=timestamp,v1=hash
     if (signature.includes('v1=')) {
@@ -25,12 +35,18 @@ export class PaymentsService {
       if (!v1) return false;
 
       if (timestamp) {
+        // Enforce timestamp tolerance to prevent replay attacks
+        const ts = parseInt(timestamp, 10);
+        const now = Math.floor(Date.now() / 1000);
+        if (isNaN(ts) || Math.abs(now - ts) > PaymentsService.WEBHOOK_TIMESTAMP_TOLERANCE_SEC) {
+          return false;
+        }
         const hmacWithTimestamp = crypto.createHmac('sha256', secret).update(`${timestamp}.${payloadStr}`).digest('hex');
         if (this.safeCompare(v1, hmacWithTimestamp)) return true;
       }
 
-      const hmacPure = crypto.createHmac('sha256', secret).update(payloadStr).digest('hex');
-      if (this.safeCompare(v1, hmacPure)) return true;
+      // If no timestamp provided in Stripe format, reject (timestamp is mandatory for Stripe).
+      return false;
     }
 
     const cleanSig = signature.startsWith('sha256=') ? signature.slice(7) : signature;
@@ -95,10 +111,11 @@ export class PaymentsService {
         );
       }
     } else {
-      if (!clientAmount || clientAmount <= 0) {
-        throw new BadRequestException('Authoritative shipment fare could not be determined');
-      }
-      authoritativeFare = clientAmount;
+      // INVARIANT: Never trust a client-supplied fare as the authoritative amount.
+      // If no quote or accepted offer exists, the shipment is not ready for payment.
+      throw new BadRequestException(
+        'Authoritative shipment fare could not be determined — a quote or accepted offer is required before payment',
+      );
     }
 
     const finalAmount = authoritativeFare;
@@ -109,40 +126,82 @@ export class PaymentsService {
       return existing;
     }
 
-    return this.prisma.payment.create({
+    // Derive currency from the quote or accepted offer — never hardcode
+    const currency = shipment.quote?.currency
+      || winningVersion?.currency
+      || (await this.getDefaultCurrency());
+
+    let providerId: string | null = null;
+    let clientSecret: string | null = null;
+    if (method === PaymentMethod.ONLINE) {
+      const intent = await this.provider.createIntent({
+        amount: finalAmount,
+        currency,
+        shipmentId,
+      });
+      providerId = intent.providerId;
+      clientSecret = intent.clientSecret;
+    }
+
+    const payment = await this.prisma.payment.create({
       data: {
         shipmentId,
         method,
         amount: finalAmount,
-        currency: 'PKR',
-        providerId: method === PaymentMethod.ONLINE ? `pi_${Date.now()}` : null,
-        clientSecret: method === PaymentMethod.ONLINE ? `sec_${Date.now()}` : null,
+        currency,
+        providerId,
+        clientSecret,
       },
     });
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: userId,
+        action: 'PAYMENT_INTENT_CREATED',
+        entityId: payment.id,
+        entityType: 'Payment',
+        details: { method, amount: finalAmount, provider: this.provider.name },
+      },
+    });
+
+    return payment;
   }
 
-  async handleWebhook(provider: string, payload: any, signature: string) {
+  async handleWebhook(provider: string, parsedPayload: any, signature: string, rawBody?: Buffer) {
     if (!signature) throw new BadRequestException('Missing signature');
 
-    const isValid = this.verifyWebhookSignature(payload, signature);
+    // Use raw body for HMAC verification; fall back to parsed payload only for non-Stripe
+    const bodyForVerification = rawBody || (typeof parsedPayload === 'string' ? parsedPayload : JSON.stringify(parsedPayload));
+    const isValid = this.verifyWebhookSignature(bodyForVerification, signature);
     if (!isValid) {
       throw new BadRequestException('Invalid webhook signature');
     }
-    
-    const webhookId = payload.id;
+
+    const webhookId = parsedPayload.id;
+    if (!webhookId) throw new BadRequestException('Missing webhook event id');
+
     const existingWebhook = await this.prisma.webhookEvent.findUnique({ where: { id: webhookId } });
-    if (existingWebhook) return { message: 'Already processed' };
+    if (existingWebhook?.processed) return { message: 'Already processed' };
 
-    await this.prisma.webhookEvent.create({
-      data: { id: webhookId, provider, type: payload.type, payload }
-    });
+    // Create webhook record as UNPROCESSED (or skip if already created but not processed — retry case)
+    if (!existingWebhook) {
+      await this.prisma.webhookEvent.create({
+        data: { id: webhookId, provider, type: parsedPayload.type, payload: parsedPayload, processed: false }
+      });
+    }
 
-    if (payload.type === 'payment_intent.succeeded') {
-      const providerId = payload.data.object.id;
+    // Process FIRST, mark AFTER — so retries can re-process on failure
+    if (parsedPayload.type === 'payment_intent.succeeded') {
+      const providerId = parsedPayload.data?.object?.id;
+      if (!providerId) throw new BadRequestException('Missing provider payment id in webhook payload');
+
       const payment = await this.prisma.payment.findFirst({ where: { providerId } });
-      if (!payment) throw new NotFoundException('Payment not found');
+      if (!payment) throw new NotFoundException('Payment not found for provider id');
 
       if (payment.status !== PaymentStatus.CAPTURED) {
+        // Look up commission rate from CountryConfig via shipment's currency
+        const commissionRate = await this.getCommissionRate(payment.shipmentId);
+
         await this.prisma.$transaction(async (tx) => {
           await tx.payment.update({
             where: { id: payment.id },
@@ -158,7 +217,7 @@ export class PaymentsService {
             }
           });
 
-          const commission = Math.round(payment.amount * 0.2);
+          const commission = Math.round(payment.amount * commissionRate);
           await tx.ledgerEntry.create({
             data: {
               paymentId: payment.id,
@@ -183,7 +242,8 @@ export class PaymentsService {
         });
       }
     }
-    
+
+    // Mark as processed AFTER successful processing
     await this.prisma.webhookEvent.update({
       where: { id: webhookId },
       data: { processed: true }
@@ -205,13 +265,15 @@ export class PaymentsService {
       throw new BadRequestException('Cash payment can only be collected after shipment is delivered');
     }
 
+    const commissionRate = await this.getCommissionRate(shipmentId);
+
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.payment.update({
         where: { id: payment.id },
         data: { status: PaymentStatus.CAPTURED }
       });
 
-      const commission = Math.round(payment.amount * 0.2);
+      const commission = Math.round(payment.amount * commissionRate);
 
       await tx.ledgerEntry.create({
         data: {
@@ -231,7 +293,43 @@ export class PaymentsService {
     const entries = await this.prisma.ledgerEntry.findMany({
       where: { accountId }
     });
-    
+
     return entries.reduce((acc, entry) => acc + entry.amount, 0);
+  }
+
+  /**
+   * Look up the default currency from the first active CountryConfig.
+   * Falls back to 'PKR' only as a last resort when no config exists.
+   */
+  private async getDefaultCurrency(): Promise<string> {
+    const config = await this.prisma.countryConfig.findFirst({
+      where: { isActive: true },
+      select: { currencyCode: true },
+    });
+    return config?.currencyCode ?? 'PKR';
+  }
+
+  /**
+   * Derive the commission rate for a shipment from its service area's
+   * CountryConfig taxRatePercent field. Falls back to 20% when unconfigured.
+   *
+   * TODO: Replace taxRatePercent with a dedicated commissionPercent field
+   * on CountryConfig or a separate CommissionConfig model.
+   */
+  private async getCommissionRate(shipmentId: string): Promise<number> {
+    const shipment = await this.prisma.shipment.findUnique({
+      where: { id: shipmentId },
+      select: { quote: { select: { currency: true } } },
+    });
+    if (shipment?.quote?.currency) {
+      const config = await this.prisma.countryConfig.findFirst({
+        where: { currencyCode: shipment.quote.currency, isActive: true },
+      });
+      if (config) {
+        // taxRatePercent is a percentage (e.g. 20 for 20%); convert to fraction
+        return config.taxRatePercent / 100;
+      }
+    }
+    return 0.2; // Fallback — should be replaced with explicit config requirement
   }
 }

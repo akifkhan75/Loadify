@@ -2,6 +2,8 @@ import { Controller, Get, Post, Patch, Param, Body, UseGuards } from '@nestjs/co
 import { CountriesService } from './countries.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
+import { MfaGuard } from '../common/guards/mfa.guard.js';
+import { AdminIpAllowlistGuard } from '../common/guards/admin-ip.guard.js';
 
 @Controller('v1/countries')
 export class CountriesController {
@@ -17,7 +19,7 @@ export class CountriesController {
     return this.countriesService.getCountryByCode(code);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, AdminIpAllowlistGuard, MfaGuard)
   @Post()
   async createCountry(
     @CurrentUser() user: any,
@@ -26,7 +28,7 @@ export class CountriesController {
     return this.countriesService.createCountry(user.id, user.role, body);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, AdminIpAllowlistGuard, MfaGuard)
   @Patch(':id')
   async updateCountry(
     @Param('id') id: string,

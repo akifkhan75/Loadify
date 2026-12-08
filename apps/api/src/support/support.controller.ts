@@ -2,6 +2,8 @@ import { Controller, Post, Get, Patch, Param, Body, UseGuards } from '@nestjs/co
 import { SupportService } from './support.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
+import { MfaGuard } from '../common/guards/mfa.guard.js';
+import { AdminIpAllowlistGuard } from '../common/guards/admin-ip.guard.js';
 import { SupportCaseType, SupportCaseStatus } from '@prisma/client';
 
 @Controller('v1/support')
@@ -39,6 +41,7 @@ export class SupportController {
     return this.supportService.createReview(user.id, body);
   }
 
+  @UseGuards(JwtAuthGuard, AdminIpAllowlistGuard, MfaGuard)
   @Patch('reviews/:id/moderate')
   async moderateReview(
     @Param('id') reviewId: string,
