@@ -26,8 +26,14 @@ export class IdempotencyInterceptor implements NestInterceptor {
       return next.handle();
     }
 
+    // Replays are scoped to the authenticated account. Unauthenticated requests are never
+    // replayed, otherwise one caller's cached response (e.g. auth tokens) could be served to another.
+    if (!req.user?.id) {
+      return next.handle();
+    }
+
     const path = req.route?.path ? `${req.baseUrl || ''}${req.route.path}` : req.path || req.url;
-    const accountId = req.user?.id ?? null;
+    const accountId: string = req.user.id;
     const requestHash = createHash('sha256')
       .update(JSON.stringify(req.body ?? {}))
       .digest('hex');
@@ -38,7 +44,7 @@ export class IdempotencyInterceptor implements NestInterceptor {
           key,
           method,
           path,
-          accountId: accountId ?? undefined,
+          accountId,
         },
       }),
     ).pipe(

@@ -24,6 +24,7 @@ export class SupportController {
     return this.supportService.getCases(user.id, user.role);
   }
 
+  @UseGuards(AdminIpAllowlistGuard, MfaGuard)
   @Patch('cases/:id')
   async updateCase(
     @Param('id') caseId: string,

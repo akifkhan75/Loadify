@@ -1,9 +1,11 @@
-import { ExceptionFilter, Catch, ArgumentsHost, HttpException, HttpStatus } from '@nestjs/common';
+import { ExceptionFilter, Catch, ArgumentsHost, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { Response } from 'express';
 import type { RequestWithId } from '../middleware/request-id.middleware.js';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(HttpExceptionFilter.name);
+
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
@@ -30,6 +32,11 @@ export class HttpExceptionFilter implements ExceptionFilter {
         : [];
 
     const requestId = request.requestId || (request.headers['x-request-id'] as string | undefined);
+
+    if (status >= 500) {
+      const err = exception instanceof Error ? exception : new Error(String(exception));
+      this.logger.error(`[${requestId ?? '-'}] ${request.method} ${request.url} -> ${status}: ${err.message}`, err.stack);
+    }
 
     response.status(status).json({
       success: false,

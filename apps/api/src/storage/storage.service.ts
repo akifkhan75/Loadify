@@ -1,9 +1,10 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { getEnv } from '../common/config/env.js';
 
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
 const MAX_BYTES = 10 * 1024 * 1024; // 10 MiB
+const ALLOWED_PREFIXES = new Set(['uploads', 'documents', 'vehicles', 'pod']);
 
 export interface VirusScanHook {
   scan(buffer: Buffer, mimeType: string): Promise<{ clean: boolean; detail?: string }>;
@@ -80,12 +81,18 @@ export class StorageService {
     const env = getEnv();
     const secret = env.STORAGE_SECRET_KEY || env.JWT_SECRET;
     const expected = createHmac('sha256', secret).update(`${op}:${objectKey}:${exp}`).digest('hex');
-    if (expected !== sig) return false;
-    if (Number(exp) * 1000 < Date.now()) return false;
+    const a = Buffer.from(expected);
+    const b = Buffer.from(typeof sig === 'string' ? sig : '');
+    if (a.length !== b.length || !timingSafeEqual(a, b)) return false;
+    const expSec = Number(exp);
+    if (!Number.isFinite(expSec) || expSec * 1000 < Date.now()) return false;
     return true;
   }
 
   newObjectKey(prefix: string, filename: string): string {
+    if (!ALLOWED_PREFIXES.has(prefix)) {
+      throw new BadRequestException(`Upload prefix not allowed: ${prefix}`);
+    }
     const safe = filename.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
     return `${prefix}/${randomUUID()}-${safe}`;
   }

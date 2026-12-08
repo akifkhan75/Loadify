@@ -32,6 +32,7 @@ const envSchema = z.object({
   AI_PROVIDER: z.enum(['mock', 'openai', 'gemini']).optional().default('mock'),
   AI_API_KEY: z.string().optional(),
   PAYMENT_PROVIDER: z.enum(['mock', 'stripe']).optional().default('mock'),
+  MFA_ENCRYPTION_KEY: z.string().optional(),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;
@@ -54,6 +55,10 @@ export function validateEnv(raw: NodeJS.ProcessEnv = process.env): AppEnv {
     if (!webhook || weakSecrets.has(webhook)) {
       throw new Error('WEBHOOK_SECRET/STRIPE_WEBHOOK_SECRET required and must not be weak in production');
     }
+  }
+
+  if (env.NODE_ENV === 'production' && !/^[0-9a-fA-F]{64}$/.test(env.MFA_ENCRYPTION_KEY ?? '')) {
+      throw new Error('MFA_ENCRYPTION_KEY (64 hex chars) is required in production so TOTP secrets are encrypted at rest');
   }
 
   cached = env;

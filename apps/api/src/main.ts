@@ -63,7 +63,9 @@ async function bootstrap() {
       origin: string | undefined,
       callback: (err: Error | null, allow?: boolean) => void,
     ) => {
-      if (!origin || allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
+      // A wildcard must never combine with credentialed (cookie) requests.
+      const wildcardOk = allowedOrigins.includes('*') && process.env.COOKIE_AUTH_ENABLED !== 'true';
+      if (!origin || allowedOrigins.includes(origin) || wildcardOk) {
         callback(null, true);
       } else {
         callback(new Error(`Origin ${origin} not allowed by CORS`));
@@ -77,6 +79,7 @@ async function bootstrap() {
       'x-signature',
       'x-request-id',
       'idempotency-key',
+      'x-csrf-token',
     ],
     credentials: true,
   });
