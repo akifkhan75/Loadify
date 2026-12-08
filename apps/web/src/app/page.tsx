@@ -133,7 +133,7 @@ export default function DashboardPage() {
             </span>
           </div>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.925rem' }}>
-            Managing logistics for <strong style={{ color: '#FFFFFF' }}>{activeOrg?.name || 'Loadify Enterprise'}</strong> ({activeOrg?.taxId || 'NTN Verified'}).
+            Managing logistics for <strong style={{ color: '#FFFFFF' }}>{activeOrg?.name || 'No organization selected'}</strong> ({activeOrg?.taxId || 'NTN not provided'}).
           </p>
         </div>
 

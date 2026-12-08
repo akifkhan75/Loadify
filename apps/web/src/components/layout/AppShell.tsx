@@ -2,8 +2,9 @@
 
 import React, { ReactNode, useState, useEffect } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
+import { routeGate } from '../../lib/route-gate';
 
 interface AppShellProps {
   children: ReactNode;
@@ -11,9 +12,17 @@ interface AppShellProps {
 
 export default function AppShell({ children }: AppShellProps) {
   const pathname = usePathname();
-  const { user, activeOrg, organizations, switchOrg, logout } = useAuth();
+  const router = useRouter();
+  const { user, activeOrg, organizations, switchOrg, logout, isLoading } = useAuth();
+  const gate = routeGate({ pathname, hasUser: !!user, isLoading });
   const [showOrgDropdown, setShowOrgDropdown] = useState(false);
   const [currentTime, setCurrentTime] = useState('');
+
+  // Protected routes require a server-confirmed session; signed-in users skip the auth pages.
+  useEffect(() => {
+    if (gate === 'redirect-login') router.replace('/login');
+    else if (gate === 'redirect-home') router.replace('/');
+  }, [gate, router]);
 
   // Live Pakistan Time clock
   useEffect(() => {
@@ -44,10 +53,14 @@ export default function AppShell({ children }: AppShellProps) {
     { label: 'Billing & Invoices', href: '/billing', icon: '💳' },
   ];
 
-  // Auth check for protected routes
-  const isAuthRoute = pathname === '/login' || pathname === '/signup';
+  if (gate === 'loading') {
+    return <main aria-busy="true" style={{ minHeight: '100vh' }} />;
+  }
+  if (gate === 'redirect-login') {
+    return null;
+  }
 
-  if (isAuthRoute) {
+  if (pathname === '/login' || pathname === '/signup') {
     return <main>{children}</main>;
   }
 
@@ -247,10 +260,10 @@ export default function AppShell({ children }: AppShellProps) {
               <span style={{ fontSize: '0.9rem' }}>🏢</span>
               <div style={{ textAlign: 'left' }}>
                 <div style={{ fontSize: '0.825rem', fontWeight: 600 }}>
-                  {activeOrg?.name || 'Loadify Enterprise Partner'}
+                  {activeOrg?.name || 'No organization selected'}
                 </div>
                 <div style={{ fontSize: '0.675rem', color: 'var(--text-muted)' }}>
-                  {activeOrg?.taxId ? `NTN: ${activeOrg.taxId}` : 'Tax Verified'}
+                  {activeOrg?.taxId ? `NTN: ${activeOrg.taxId}` : 'NTN not provided'}
                 </div>
               </div>
               <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginLeft: '0.25rem' }}>▼</span>

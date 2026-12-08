@@ -206,6 +206,20 @@ describe('AuthProvider', () => {
       expect(text('loading')).toBe('false');
     });
 
+    it("shows the API's own message instead of axios' generic text", async () => {
+      mount();
+      await settled();
+      const axiosLike = Object.assign(new Error('Request failed with status code 401'), { response: { data: { message: 'Invalid credentials' } } });
+      mocks.api.login.mockRejectedValue(axiosLike);
+      await act(async () => {
+        await expect(auth.login('x', 'y')).rejects.toThrow('Invalid credentials');
+      });
+      mocks.api.register.mockRejectedValue(Object.assign(new Error('Request failed with status code 409'), { response: { data: { message: 'Mobile number already in use' } } }));
+      await act(async () => {
+        await expect(auth.signup({ phone: 'p', email: 'e', password: 'secret1', companyName: 'c' })).rejects.toThrow('Mobile number already in use');
+      });
+    });
+
     it('uses a generic message for non-Error rejections', async () => {
       mount();
       await settled();

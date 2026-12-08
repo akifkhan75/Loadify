@@ -10,6 +10,7 @@ import {
   setActiveOrgId,
 } from '../lib/api';
 import { cookieAuthEnabled } from '../lib/auth-cookies';
+import { errorMessage } from '../lib/errors';
 import { AuthUser, ApiOrganization } from '@loadify/types';
 
 export type UserOrganization = ApiOrganization;
@@ -115,7 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await loadOrganizations();
       return true;
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Invalid credentials';
+      const msg = errorMessage(err, 'Invalid credentials');
       console.error('Login failed:', msg);
       throw new Error(msg);
     } finally {
@@ -150,7 +151,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await loadOrganizations(createdId);
       return true;
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Registration failed';
+      const msg = errorMessage(err, 'Registration failed');
       console.error('Signup failed:', msg);
       throw new Error(msg);
     } finally {
