@@ -204,6 +204,24 @@ describe('HTTP integration (real pipeline, mocked Prisma)', () => {
       expect(prisma.organizationMembership.findMany.mock.calls.at(-1)![0].where).toEqual({ accountId: 'u1' });
     });
 
+    it('serves the organization dashboard only to members, with no secrets', async () => {
+      const org = '44444444-4444-4444-8444-444444444444';
+      prisma.organizationMembership.findFirst.mockResolvedValueOnce(null);
+      await request(http).get(`/api/v1/business/${org}/dashboard`).set('Authorization', `Bearer ${token()}`).expect(403);
+      await request(http).get(`/api/v1/business/${org}/dashboard`).expect(401);
+      prisma.organizationMembership.findFirst.mockResolvedValueOnce({ role: 'MEMBER' });
+      prisma.organizationMembership.findMany.mockResolvedValueOnce([{ accountId: 'u1' }]);
+      prisma.userProfile.findMany.mockResolvedValueOnce([{ id: 'p1' }]);
+      prisma.shipment.findMany.mockResolvedValue([]);
+      prisma.shipment.count.mockResolvedValue(2);
+      prisma.shipment.findFirst.mockResolvedValue(null);
+      prisma.payment.groupBy.mockResolvedValue([{ currency: 'PKR', _sum: { amount: 12345 } }]);
+      const res = await request(http).get(`/api/v1/business/${org}/dashboard`).set('Authorization', `Bearer ${token()}`).expect(200);
+      expect(res.body.counts.active).toBe(2);
+      expect(res.body.spendThisMonth).toEqual([{ currency: 'PKR', amountMinor: 12345 }]);
+      await request(http).get('/api/v1/business/not-a-uuid/dashboard').set('Authorization', `Bearer ${token()}`).expect(400);
+    });
+
     it('rejects a malformed login body', async () => {
       await request(http).post('/api/v1/auth/login').send({}).expect(400);
     });

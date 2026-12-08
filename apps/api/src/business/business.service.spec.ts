@@ -16,7 +16,8 @@ describe('BusinessService', () => {
       },
       shipmentImportRow: { create: vi.fn().mockResolvedValue({}) },
       userProfile: { findUnique: vi.fn().mockResolvedValue({ id: 'p1' }), findMany: vi.fn() },
-      shipment: { create: vi.fn().mockResolvedValue({ id: 's1' }), findMany: vi.fn() },
+      shipment: { create: vi.fn().mockResolvedValue({ id: 's1' }), findMany: vi.fn(), count: vi.fn().mockResolvedValue(0), findFirst: vi.fn().mockResolvedValue(null) },
+      payment: { groupBy: vi.fn().mockResolvedValue([]) },
       recurringTemplate: { create: vi.fn(), findMany: vi.fn() },
     };
     service = new BusinessService(prisma);
@@ -30,6 +31,7 @@ describe('BusinessService', () => {
     await expect(service.createRecurringTemplate('o', 'a', '* * * * *', {})).rejects.toThrow(ForbiddenException);
     await expect(service.getRecurringTemplates('o', 'a')).rejects.toThrow(ForbiddenException);
     await expect(service.getOrgShipments('o', 'a')).rejects.toThrow(ForbiddenException);
+    await expect(service.getDashboard('o', 'a')).rejects.toThrow(ForbiddenException);
     expect(prisma.shipmentImportBatch.create).not.toHaveBeenCalled();
   });
 
@@ -97,5 +99,135 @@ describe('BusinessService', () => {
     await service.getOrgShipments('o1', 'a1');
     expect(prisma.userProfile.findMany).toHaveBeenCalledWith({ where: { accountId: { in: ['a1', 'a2'] } } });
     expect(prisma.shipment.findMany).toHaveBeenCalledWith({ where: { userId: { in: ['p1', 'p2'] } }, orderBy: { createdAt: 'desc' } });
+  });
+
+  describe('getDashboard', () => {
+    const row = (over: any = {}) => ({
+      id: 's1',
+      status: 'IN_TRANSIT',
+      pickupAddress: 'Lahore',
+      dropoffAddress: null,
+      pickupLat: 31.5,
+      pickupLng: 74.3,
+      dropoffLat: 24.8,
+      dropoffLng: 67,
+      pickupTime: null,
+      updatedAt: new Date('2026-12-01T00:00:00Z'),
+      driver: { account: { firstName: 'Rashid', lastName: 'Khan' } },
+      quote: { amount: 900000, currency: 'PKR' },
+      payment: null,
+      cargoProfile: { cargoType: 'GENERAL', weight: 1200 },
+      ...over,
+    });
+
+    beforeEach(() => {
+      prisma.organizationMembership.findMany.mockResolvedValue([{ accountId: 'a1' }, { accountId: 'a2' }]);
+      prisma.userProfile.findMany.mockResolvedValue([{ id: 'p1' }, { id: 'p2' }]);
+      prisma.shipment.findMany.mockResolvedValue([]);
+    });
+
+    it('is scoped to shipments created by members of the organization', async () => {
+      await service.getDashboard('o1', 'a1');
+      expect(prisma.userProfile.findMany.mock.calls[0][0].where).toEqual({ accountId: { in: ['a1', 'a2'] } });
+      for (const call of [...prisma.shipment.findMany.mock.calls, ...prisma.shipment.count.mock.calls, ...prisma.shipment.findFirst.mock.calls]) {
+        expect(call[0].where.userId).toEqual({ in: ['p1', 'p2'] });
+      }
+      expect(prisma.payment.groupBy.mock.calls[0][0].where.shipment).toEqual({ userId: { in: ['p1', 'p2'] } });
+    });
+
+    it('never selects OTP fields or driver contact details', async () => {
+      await service.getDashboard('o1', 'a1');
+      const includes = prisma.shipment.findMany.mock.calls.map((c: any) => JSON.stringify(c[0].include));
+      for (const inc of includes) {
+        expect(inc).not.toMatch(/otp|mobile|password/i);
+      }
+      prisma.shipment.findMany.mockResolvedValue([{ ...row(), otpPickup: '1234', otpDelivery: '5678' }]);
+      const res: any = await service.getDashboard('o1', 'a1');
+      expect(JSON.stringify(res)).not.toMatch(/1234|5678|otp/i);
+    });
+
+    it('maps rows: driver name, cargo, and prefers the payment amount over the quote', async () => {
+      prisma.shipment.findMany
+        .mockResolvedValueOnce([row({ payment: { amount: 950000, currency: 'PKR' } }), row({ id: 's2', driver: null, quote: null, payment: null, cargoProfile: null, pickupAddress: undefined })])
+        .mockResolvedValueOnce([]);
+      const res: any = await service.getDashboard('o1', 'a1');
+      expect(res.activeShipments[0]).toMatchObject({
+        id: 's1',
+        driverName: 'Rashid Khan',
+        fare: { amountMinor: 950000, currency: 'PKR' },
+        cargo: { type: 'GENERAL', weightKg: 1200 },
+        pickupAddress: 'Lahore',
+        dropoffAddress: null,
+      });
+      expect(res.activeShipments[1]).toMatchObject({ driverName: null, fare: null, cargo: null, pickupAddress: null });
+    });
+
+    it('falls back to the quote and handles drivers with only a first name or no name', async () => {
+      prisma.shipment.findMany
+        .mockResolvedValueOnce([row({ driver: { account: { firstName: 'Ali', lastName: null } } }), row({ id: 's3', driver: { account: { firstName: null, lastName: null } } })])
+        .mockResolvedValueOnce([]);
+      const res: any = await service.getDashboard('o1', 'a1');
+      expect(res.activeShipments[0].fare).toEqual({ amountMinor: 900000, currency: 'PKR' });
+      expect(res.activeShipments[0].driverName).toBe('Ali');
+      expect(res.activeShipments[1].driverName).toBeNull();
+    });
+
+    it('reports counts, next scheduled pickup and per-currency spend in minor units', async () => {
+      const next = new Date('2026-12-20T08:00:00Z');
+      prisma.shipment.count.mockResolvedValueOnce(7).mockResolvedValueOnce(3).mockResolvedValueOnce(41);
+      prisma.shipment.findFirst.mockResolvedValue({ pickupTime: next });
+      prisma.payment.groupBy.mockResolvedValue([
+        { currency: 'PKR', _sum: { amount: 2450000 } },
+        { currency: 'AED', _sum: { amount: null } },
+      ]);
+      const res: any = await service.getDashboard('o1', 'a1');
+      expect(res.counts).toEqual({ active: 7, scheduled: 3, deliveredLast30Days: 41 });
+      expect(res.nextScheduledPickup).toEqual(next);
+      expect(res.spendThisMonth).toEqual([{ currency: 'PKR', amountMinor: 2450000 }, { currency: 'AED', amountMinor: 0 }]);
+    });
+
+    it('counts only live statuses as active, only future pickups as scheduled, and only paid states as spend', async () => {
+      await service.getDashboard('o1', 'a1');
+      const countWheres = prisma.shipment.count.mock.calls.map((c: any) => c[0].where);
+      expect(countWheres[0].status.in.sort()).toEqual(['ACCEPTED', 'ARRIVED', 'DISPATCHED', 'IN_TRANSIT', 'LOADING']);
+      expect(countWheres[1].status.in.sort()).toEqual(['ACCEPTED', 'PENDING']);
+      expect(countWheres[1].pickupTime.gt).toBeInstanceOf(Date);
+      expect(countWheres[2].status).toBe('DELIVERED');
+      const spend = prisma.payment.groupBy.mock.calls[0][0].where;
+      expect(spend.status.in.sort()).toEqual(['CAPTURED', 'CASH_COLLECTED', 'RECONCILED', 'SETTLED']);
+      expect(spend.status.in).not.toContain('PENDING');
+    });
+
+    it('measures the month from the first instant of the current UTC month', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-31T23:30:00Z'));
+      try {
+        const res: any = await service.getDashboard('o1', 'a1');
+        expect(res.periodStartUtc).toEqual(new Date('2026-12-01T00:00:00Z'));
+        expect(prisma.payment.groupBy.mock.calls[0][0].where.createdAt.gte).toEqual(new Date('2026-12-01T00:00:00Z'));
+        expect(res.generatedAt).toEqual(new Date('2026-12-31T23:30:00Z'));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('limits list sizes and returns finished shipments separately', async () => {
+      await service.getDashboard('o1', 'a1');
+      const [active, recent] = prisma.shipment.findMany.mock.calls.map((c: any) => c[0]);
+      expect(active.take).toBe(10);
+      expect(recent.take).toBe(5);
+      expect(recent.where.status.in.sort()).toEqual(['CANCELLED', 'DELIVERED', 'FAILED']);
+    });
+
+    it('returns an empty but well-formed dashboard for an organization with no shipments', async () => {
+      prisma.shipment.findMany.mockResolvedValue([]);
+      prisma.userProfile.findMany.mockResolvedValue([]);
+      const res: any = await service.getDashboard('o1', 'a1');
+      expect(res.activeShipments).toEqual([]);
+      expect(res.recentShipments).toEqual([]);
+      expect(res.counts).toEqual({ active: 0, scheduled: 0, deliveredLast30Days: 0 });
+      expect(res.nextScheduledPickup).toBeNull();
+      expect(res.spendThisMonth).toEqual([]);
+    });
   });
 });

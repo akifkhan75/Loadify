@@ -25,6 +25,8 @@ export class ShipmentsService {
       const shipment = await tx.shipment.create({
         data: {
           userId: userProfile.id,
+          pickupAddress: data.pickupAddress?.trim() || null,
+          dropoffAddress: data.dropoffAddress?.trim() || null,
           pickupLat: data.pickupLat,
           pickupLng: data.pickupLng,
           dropoffLat: data.dropoffLat,

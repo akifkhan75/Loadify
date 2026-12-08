@@ -169,6 +169,8 @@ model Shipment {
   vehicleId    String?
   serviceLevel ServiceLevel @default(STANDARD)
   pickupTime   DateTime?
+  pickupAddress  String?
+  dropoffAddress String?
   pickupLat    Float?
   pickupLng    Float?
   dropoffLat   Float?

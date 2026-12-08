@@ -43,6 +43,11 @@ export class BusinessController {
     return this.businessService.getRecurringTemplates(orgId, user.id);
   }
 
+  @Get(':orgId/dashboard')
+  async getDashboard(@Param('orgId', new ParseUUIDPipe()) orgId: string, @CurrentUser() user: any) {
+    return this.businessService.getDashboard(orgId, user.id);
+  }
+
   @Get(':orgId/shipments')
   async getShipments(
     @Param('orgId', new ParseUUIDPipe()) orgId: string,

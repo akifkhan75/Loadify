@@ -50,7 +50,7 @@ describe('thin controllers pass the authenticated identity, never a client-suppl
   });
 
   it('business', async () => {
-    const s = mock('uploadShipmentsCsv', 'getImportBatches', 'createRecurringTemplate', 'getRecurringTemplates', 'getOrgShipments');
+    const s = mock('uploadShipmentsCsv', 'getImportBatches', 'createRecurringTemplate', 'getRecurringTemplates', 'getOrgShipments', 'getDashboard');
     const c = new BusinessController(s);
     await c.uploadCsv('o1', user, { rows: [{ a: 1 }] as any });
     expect(s.uploadShipmentsCsv).toHaveBeenCalledWith('o1', 'u1', [{ a: 1 }]);
@@ -60,6 +60,8 @@ describe('thin controllers pass the authenticated identity, never a client-suppl
     expect(s.createRecurringTemplate).toHaveBeenCalledWith('o1', 'u1', '* * * * *', { a: 1 });
     await c.getRecurring('o1', user);
     expect(s.getRecurringTemplates).toHaveBeenCalledWith('o1', 'u1');
+    await c.getDashboard('o1', user);
+    expect(s.getDashboard).toHaveBeenCalledWith('o1', 'u1');
     await c.getShipments('o1', user);
     expect(s.getOrgShipments).toHaveBeenCalledWith('o1', 'u1');
   });

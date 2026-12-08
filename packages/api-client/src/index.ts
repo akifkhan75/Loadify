@@ -17,6 +17,7 @@ import {
   ApiOffer,
   ApiTrackingLocation,
   ApiOrganization,
+  ApiDashboard,
 } from '@loadify/types';
 
 export class LoadifyApiClient {
@@ -330,6 +331,11 @@ export class LoadifyApiClient {
 
   async addOrganizationMember(orgId: string, accountId: string, role?: string): Promise<any> {
     const res = await this.client.post(`/v1/organizations/${orgId}/members`, { accountId, role });
+    return res.data;
+  }
+
+  async getBusinessDashboard(orgId: string): Promise<ApiDashboard> {
+    const res = await this.client.get<ApiDashboard>(`/v1/business/${orgId}/dashboard`);
     return res.data;
   }
 

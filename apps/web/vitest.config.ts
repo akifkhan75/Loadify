@@ -7,10 +7,10 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov', 'json-summary'],
-      // Gate: the logic layer (API client wiring, auth state, CSV parsing).
-      // UI pages/components under src/app and src/components are NOT gated: they have no component tests yet
+      // Gate: the logic layer (API client wiring, auth state, CSV parsing) plus the dashboard page.
+      // Other UI pages/components under src/app and src/components are NOT gated: they have no component tests yet
       // and are only covered by the Playwright smoke test. This is a documented gap, not a claim of coverage.
-      include: ['src/lib/**/*.ts', 'src/context/**/*.tsx'],
+      include: ['src/lib/**/*.ts', 'src/context/**/*.tsx', 'src/app/page.tsx'],
       exclude: ['**/__tests__/**', '**/*.test.*'],
       thresholds: { lines: 80, branches: 80, functions: 80, statements: 80 },
     },

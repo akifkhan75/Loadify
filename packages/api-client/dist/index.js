@@ -225,6 +225,10 @@ export class LoadifyApiClient {
         const res = await this.client.post(`/v1/organizations/${orgId}/members`, { accountId, role });
         return res.data;
     }
+    async getBusinessDashboard(orgId) {
+        const res = await this.client.get(`/v1/business/${orgId}/dashboard`);
+        return res.data;
+    }
     async uploadBusinessCsv(orgId, rows) {
         const res = await this.client.post(`/v1/business/${orgId}/imports`, { rows });
         return res.data;

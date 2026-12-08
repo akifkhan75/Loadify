@@ -11,6 +11,9 @@ export class StopDto {
 }
 
 export class CreateShipmentDto {
+  @IsOptional() @IsString() @MaxLength(300) pickupAddress?: string;
+  @IsOptional() @IsString() @MaxLength(300) dropoffAddress?: string;
+
   @IsLat() pickupLat!: number;
   @IsLng() pickupLng!: number;
   @IsLat() dropoffLat!: number;

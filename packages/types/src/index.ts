@@ -212,6 +212,32 @@ export interface ApiOrganization {
     role: 'OWNER' | 'ADMIN' | 'DISPATCHER' | 'MEMBER';
 }
 
+export interface ApiDashboardShipment {
+    id: string;
+    status: string;
+    pickupAddress: string | null;
+    dropoffAddress: string | null;
+    pickupLat: number | null;
+    pickupLng: number | null;
+    dropoffLat: number | null;
+    dropoffLng: number | null;
+    pickupTime: string | null;
+    updatedAt: string;
+    driverName: string | null;
+    fare: { amountMinor: number; currency: string } | null;
+    cargo: { type: string; weightKg: number } | null;
+}
+
+export interface ApiDashboard {
+    generatedAt: string;
+    periodStartUtc: string;
+    counts: { active: number; scheduled: number; deliveredLast30Days: number };
+    nextScheduledPickup: string | null;
+    spendThisMonth: { currency: string; amountMinor: number }[];
+    activeShipments: ApiDashboardShipment[];
+    recentShipments: ApiDashboardShipment[];
+}
+
 export interface AuthResponse {
     access_token: string;
     refresh_token: string;

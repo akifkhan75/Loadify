@@ -52,6 +52,18 @@ describe('ShipmentsService', () => {
   // ─── createShipment ──────────────────────────────────────────
 
   describe('createShipment', () => {
+    it('stores trimmed addresses, and null when they are missing or blank', async () => {
+      prisma.userProfile.findUnique.mockResolvedValue(mockUserProfile);
+      txMock.shipment.create.mockResolvedValue({ id: 'ship-1', status: ShipmentStatus.PENDING });
+      const coords = { pickupLat: 24.86, pickupLng: 67.0, dropoffLat: 25.39, dropoffLng: 68.35 };
+
+      await service.createShipment('acc-user-1', { ...coords, pickupAddress: '  Korangi, Karachi ', dropoffAddress: 'Swabi' });
+      expect(txMock.shipment.create.mock.calls[0][0].data).toMatchObject({ pickupAddress: 'Korangi, Karachi', dropoffAddress: 'Swabi' });
+
+      await service.createShipment('acc-user-1', { ...coords, pickupAddress: '   ' });
+      expect(txMock.shipment.create.mock.calls[1][0].data).toMatchObject({ pickupAddress: null, dropoffAddress: null });
+    });
+
     it('should create a shipment with PENDING status', async () => {
       prisma.userProfile.findUnique.mockResolvedValue(mockUserProfile);
       txMock.shipment.create.mockResolvedValue({

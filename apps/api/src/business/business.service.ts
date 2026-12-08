@@ -1,6 +1,17 @@
 import { Injectable, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { ImportStatus } from '@prisma/client';
+import { ImportStatus, PaymentStatus, ShipmentStatus } from '@prisma/client';
+import { LIVE_TRACKING_STATUSES } from '../tracking/tracking.service.js';
+
+const FINISHED_STATUSES: ShipmentStatus[] = [ShipmentStatus.DELIVERED, ShipmentStatus.CANCELLED, ShipmentStatus.FAILED];
+const SPEND_STATUSES: PaymentStatus[] = [
+  PaymentStatus.CAPTURED,
+  PaymentStatus.CASH_COLLECTED,
+  PaymentStatus.RECONCILED,
+  PaymentStatus.SETTLED,
+];
+const DASHBOARD_LIST_LIMIT = 10;
+const RECENT_LIMIT = 5;
 
 @Injectable()
 export class BusinessService {
@@ -125,6 +136,95 @@ export class BusinessService {
       where: { orgId },
       orderBy: { createdAt: 'desc' }
     });
+  }
+
+  /**
+   * Operational summary for the organization's portal dashboard. Only shipments created by org
+   * members are included. Never exposes OTPs, driver phone numbers or other secrets.
+   * Money is integer minor units per currency; "this month" is calendar-month UTC.
+   */
+  async getDashboard(orgId: string, accountId: string) {
+    await this.checkOrgAccess(orgId, accountId);
+
+    const members = await this.prisma.organizationMembership.findMany({ where: { organizationId: orgId } });
+    const profiles = await this.prisma.userProfile.findMany({
+      where: { accountId: { in: members.map((m) => m.accountId) } },
+      select: { id: true },
+    });
+    const userIds = profiles.map((p) => p.id);
+    const scope = { userId: { in: userIds } };
+
+    const now = new Date();
+    const periodStartUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const last30Days = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+
+    const include = {
+      driver: { select: { account: { select: { firstName: true, lastName: true } } } },
+      quote: { select: { amount: true, currency: true } },
+      payment: { select: { amount: true, currency: true } },
+      cargoProfile: { select: { cargoType: true, weight: true } },
+    } as const;
+
+    const [activeRows, recentRows, activeCount, scheduled, nextScheduled, delivered, spend] = await Promise.all([
+      this.prisma.shipment.findMany({
+        where: { ...scope, status: { in: LIVE_TRACKING_STATUSES as ShipmentStatus[] } },
+        orderBy: { updatedAt: 'desc' },
+        take: DASHBOARD_LIST_LIMIT,
+        include,
+      }),
+      this.prisma.shipment.findMany({
+        where: { ...scope, status: { in: FINISHED_STATUSES } },
+        orderBy: { updatedAt: 'desc' },
+        take: RECENT_LIMIT,
+        include,
+      }),
+      this.prisma.shipment.count({ where: { ...scope, status: { in: LIVE_TRACKING_STATUSES as ShipmentStatus[] } } }),
+      this.prisma.shipment.count({
+        where: { ...scope, status: { in: [ShipmentStatus.PENDING, ShipmentStatus.ACCEPTED] }, pickupTime: { gt: now } },
+      }),
+      this.prisma.shipment.findFirst({
+        where: { ...scope, status: { in: [ShipmentStatus.PENDING, ShipmentStatus.ACCEPTED] }, pickupTime: { gt: now } },
+        orderBy: { pickupTime: 'asc' },
+        select: { pickupTime: true },
+      }),
+      this.prisma.shipment.count({ where: { ...scope, status: ShipmentStatus.DELIVERED, updatedAt: { gte: last30Days } } }),
+      this.prisma.payment.groupBy({
+        by: ['currency'],
+        where: { shipment: scope, status: { in: SPEND_STATUSES }, createdAt: { gte: periodStartUtc } },
+        _sum: { amount: true },
+      }),
+    ]);
+
+    const toRow = (s: any) => {
+      const money = s.payment ?? s.quote ?? null;
+      const person = s.driver?.account;
+      const driverName = person ? [person.firstName, person.lastName].filter(Boolean).join(' ') || null : null;
+      return {
+        id: s.id,
+        status: s.status,
+        pickupAddress: s.pickupAddress ?? null,
+        dropoffAddress: s.dropoffAddress ?? null,
+        pickupLat: s.pickupLat ?? null,
+        pickupLng: s.pickupLng ?? null,
+        dropoffLat: s.dropoffLat ?? null,
+        dropoffLng: s.dropoffLng ?? null,
+        pickupTime: s.pickupTime ?? null,
+        updatedAt: s.updatedAt,
+        driverName,
+        fare: money ? { amountMinor: money.amount, currency: money.currency } : null,
+        cargo: s.cargoProfile ? { type: s.cargoProfile.cargoType, weightKg: s.cargoProfile.weight } : null,
+      };
+    };
+
+    return {
+      generatedAt: now,
+      periodStartUtc,
+      counts: { active: activeCount, scheduled, deliveredLast30Days: delivered },
+      nextScheduledPickup: nextScheduled?.pickupTime ?? null,
+      spendThisMonth: spend.map((g) => ({ currency: g.currency, amountMinor: g._sum.amount ?? 0 })),
+      activeShipments: activeRows.map(toRow),
+      recentShipments: recentRows.map(toRow),
+    };
   }
 
   async getOrgShipments(orgId: string, accountId: string) {

@@ -159,6 +159,8 @@ describe('CreateShipmentDto', () => {
   it('accepts a minimal and a full shipment', async () => {
     await ok(CreateShipmentDto, valid);
     await ok(CreateShipmentDto, { ...valid, scheduledPickupTime: '2030-01-01T10:00:00Z' });
+    expect(((await run(CreateShipmentDto, { ...valid, pickupAddress: 'Lahore', dropoffAddress: 'Karachi' })) as any).pickupAddress).toBe('Lahore');
+    await bad(CreateShipmentDto, { ...valid, pickupAddress: 'x'.repeat(301) });
     await bad(CreateShipmentDto, { ...valid, scheduledPickupTime: 'whenever' });
     await ok(CreateShipmentDto, {
       ...valid,
