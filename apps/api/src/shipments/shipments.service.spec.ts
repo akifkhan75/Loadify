@@ -446,4 +446,155 @@ describe('ShipmentsService', () => {
       expect(JSON.stringify(auditTx.auditLog.create.mock.calls[0][0])).not.toContain(data.otpDelivery);
     });
   });
+
+  describe('customer reads (owner only, no secrets)', () => {
+    const row = (over: any = {}) => ({
+      id: 'ship-1',
+      userId: 'up-1',
+      status: ShipmentStatus.ACCEPTED,
+      createdAt: new Date('2026-12-01T00:00:00Z'),
+      updatedAt: new Date('2026-12-02T00:00:00Z'),
+      pickupAddress: 'Lahore',
+      dropoffAddress: null,
+      pickupLat: 31.5, pickupLng: 74.3, dropoffLat: 24.8, dropoffLng: 67,
+      pickupTime: null,
+      driver: { account: { id: 'acc-driver-1', firstName: 'Rashid', lastName: 'Khan' } },
+      quote: { amount: 900000, currency: 'PKR', expiresAt: new Date('2026-12-02T01:00:00Z') },
+      payment: { amount: 950000, currency: 'PKR', method: 'ONLINE', status: 'PENDING' },
+      cargoProfile: { cargoType: 'GENERAL', weight: 1200, description: null },
+      otpPickup: '123456',
+      otpDelivery: '654321',
+      otpFailedAttempts: 1,
+      ...over,
+    });
+
+    beforeEach(() => {
+      prisma.userProfile.findUnique.mockResolvedValue(mockUserProfile);
+      prisma.shipment.findMany = vi.fn().mockResolvedValue([]);
+      prisma.offer = { findMany: vi.fn().mockResolvedValue([]) };
+      prisma.vehicle = { findMany: vi.fn().mockResolvedValue([]) };
+    });
+
+    it('lists only the caller\'s shipments, newest first, capped at 100', async () => {
+      await service.listMyShipments('acc-user-1', 5000);
+      const args = prisma.shipment.findMany.mock.calls[0][0];
+      expect(args.where).toEqual({ userId: 'up-1' });
+      expect(args.orderBy).toEqual({ createdAt: 'desc' });
+      expect(args.take).toBe(100);
+      await service.listMyShipments('acc-user-1', 0);
+      expect(prisma.shipment.findMany.mock.calls[1][0].take).toBe(1);
+    });
+
+    it('returns an empty list for accounts without a customer profile', async () => {
+      prisma.userProfile.findUnique.mockResolvedValue(null);
+      expect(await service.listMyShipments('acc-driver-1')).toEqual([]);
+      expect(prisma.shipment.findMany).not.toHaveBeenCalled();
+    });
+
+    it('maps a shipment safely: fare prefers payment, driver account id + name, never codes', async () => {
+      prisma.shipment.findMany.mockResolvedValue([row()]);
+      const [s]: any[] = await service.listMyShipments('acc-user-1');
+      expect(s).toMatchObject({
+        id: 'ship-1',
+        status: 'ACCEPTED',
+        pickupAddress: 'Lahore',
+        dropoffAddress: null,
+        driver: { accountId: 'acc-driver-1', name: 'Rashid Khan' },
+        fare: { amountMinor: 950000, currency: 'PKR' },
+        quote: { amountMinor: 900000, currency: 'PKR' },
+        payment: { method: 'ONLINE', status: 'PENDING' },
+        cargo: { type: 'GENERAL', weightKg: 1200, description: null },
+      });
+      expect(JSON.stringify(s)).not.toMatch(/123456|654321|otp/i);
+      const include = JSON.stringify(prisma.shipment.findMany.mock.calls[0][0].include);
+      expect(include).not.toMatch(/otp|mobile|password|email/i);
+    });
+
+    it('maps shipments with no driver, quote, payment or cargo', async () => {
+      prisma.shipment.findMany.mockResolvedValue([row({ driver: null, quote: null, payment: null, cargoProfile: null })]);
+      const [s]: any[] = await service.listMyShipments('acc-user-1');
+      expect(s).toMatchObject({ driver: null, fare: null, quote: null, payment: null, cargo: null });
+    });
+
+    it('names a driver with a missing name as null rather than inventing one', async () => {
+      prisma.shipment.findMany.mockResolvedValue([row({ driver: { account: { id: 'a', firstName: null, lastName: null } } })]);
+      const [s]: any[] = await service.listMyShipments('acc-user-1');
+      expect(s.driver).toEqual({ accountId: 'a', name: null });
+    });
+
+    describe('getMyShipment', () => {
+      it('404s on unknown and 403s for other customers or non-customers', async () => {
+        prisma.shipment.findUnique.mockResolvedValue(null);
+        await expect(service.getMyShipment('acc-user-1', 'x')).rejects.toThrow(NotFoundException);
+        prisma.shipment.findUnique.mockResolvedValue(row({ userId: 'up-other' }));
+        await expect(service.getMyShipment('acc-user-1', 'ship-1')).rejects.toThrow(ForbiddenException);
+        prisma.userProfile.findUnique.mockResolvedValue(null);
+        prisma.shipment.findUnique.mockResolvedValue(row());
+        await expect(service.getMyShipment('acc-driver-1', 'ship-1')).rejects.toThrow(ForbiddenException);
+      });
+
+      it('returns the owner\'s shipment without secrets', async () => {
+        prisma.shipment.findUnique.mockResolvedValue(row());
+        const s: any = await service.getMyShipment('acc-user-1', 'ship-1');
+        expect(s.id).toBe('ship-1');
+        expect(JSON.stringify(s)).not.toMatch(/123456|654321|otp/i);
+      });
+    });
+
+    describe('listOffersForMyShipment', () => {
+      const offer = (over: any = {}) => ({
+        id: 'o1',
+        status: 'PENDING',
+        vehicleId: 'v1',
+        createdAt: new Date('2026-12-01T00:00:00Z'),
+        driver: { account: { firstName: 'Rashid', lastName: 'Khan' } },
+        versions: [{ amount: 900000, currency: 'PKR', terms: 'Includes loading', proposedBy: 'DRIVER', proposedSchedule: null, expiresAt: new Date(Date.now() + 600_000) }],
+        ...over,
+      });
+
+      it('404s/403s for unknown shipments and non-owners, without querying offers', async () => {
+        prisma.shipment.findUnique.mockResolvedValue(null);
+        await expect(service.listOffersForMyShipment('acc-user-1', 'x')).rejects.toThrow(NotFoundException);
+        prisma.shipment.findUnique.mockResolvedValue({ id: 'ship-1', userId: 'up-other' });
+        await expect(service.listOffersForMyShipment('acc-user-1', 'ship-1')).rejects.toThrow(ForbiddenException);
+        expect(prisma.offer.findMany).not.toHaveBeenCalled();
+      });
+
+      it('lists live offers (pending, countered, accepted) with latest terms, driver name and vehicle details', async () => {
+        prisma.shipment.findUnique.mockResolvedValue({ id: 'ship-1', userId: 'up-1' });
+        prisma.offer.findMany.mockResolvedValue([offer(), offer({ id: 'o2', vehicleId: 'v2', driver: null, versions: [] })]);
+        prisma.vehicle.findMany.mockResolvedValue([{ id: 'v1', make: 'Suzuki', model: 'Bolan', year: 2020, category: { name: 'Shehzore' } }]);
+        const res: any[] = await service.listOffersForMyShipment('acc-user-1', 'ship-1');
+        const where = prisma.offer.findMany.mock.calls[0][0].where;
+        expect(where.shipmentId).toBe('ship-1');
+        expect(where.status.in.sort()).toEqual(['ACCEPTED', 'COUNTERED', 'PENDING']);
+        expect(res[0]).toMatchObject({
+          id: 'o1',
+          driverName: 'Rashid Khan',
+          vehicle: { make: 'Suzuki', model: 'Bolan', year: 2020, category: 'Shehzore' },
+          terms: { amountMinor: 900000, currency: 'PKR', note: 'Includes loading', proposedBy: 'DRIVER', expired: false },
+        });
+        expect(res[1]).toMatchObject({ id: 'o2', driverName: null, vehicle: null, terms: null });
+      });
+
+      it('flags expired terms, and does not query vehicles when there are no offers', async () => {
+        prisma.shipment.findUnique.mockResolvedValue({ id: 'ship-1', userId: 'up-1' });
+        prisma.offer.findMany.mockResolvedValue([]);
+        expect(await service.listOffersForMyShipment('acc-user-1', 'ship-1')).toEqual([]);
+        expect(prisma.vehicle.findMany).not.toHaveBeenCalled();
+        prisma.offer.findMany.mockResolvedValue([offer({ versions: [{ amount: 1, currency: 'PKR', terms: null, proposedBy: 'USER', proposedSchedule: null, expiresAt: new Date(Date.now() - 1000) }] })]);
+        const [o]: any[] = await service.listOffersForMyShipment('acc-user-1', 'ship-1');
+        expect(o.terms.expired).toBe(true);
+        expect(o.terms.note).toBeNull();
+      });
+
+      it('never exposes driver contact details', async () => {
+        prisma.shipment.findUnique.mockResolvedValue({ id: 'ship-1', userId: 'up-1' });
+        prisma.offer.findMany.mockResolvedValue([offer()]);
+        await service.listOffersForMyShipment('acc-user-1', 'ship-1');
+        const inc = JSON.stringify(prisma.offer.findMany.mock.calls[0][0].include);
+        expect(inc).not.toMatch(/mobile|email|password/i);
+      });
+    });
+  });
 });

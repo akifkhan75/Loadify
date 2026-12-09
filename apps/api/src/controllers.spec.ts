@@ -100,12 +100,14 @@ describe('thin controllers pass the authenticated identity, never a client-suppl
   });
 
   it('driver: DRIVER-only, uses the JWT identity', async () => {
-    const s = mock('getDashboard', 'respondToRequest');
+    const s = mock('getDashboard', 'listMyJobs', 'listOpenOffers');
     const c = new DriverController(s);
     await c.getDashboard({ id: 'drv' });
     expect(s.getDashboard).toHaveBeenCalledWith('drv');
-    await c.respondToRequest('r1', { response: 'ACCEPT', newTime: 't' });
-    expect(s.respondToRequest).toHaveBeenCalledWith('r1', 'ACCEPT', 't');
+    await c.listJobs({ id: 'drv' });
+    expect(s.listMyJobs).toHaveBeenCalledWith('drv');
+    await c.listOffers({ id: 'drv' });
+    expect(s.listOpenOffers).toHaveBeenCalledWith('drv');
     expect(Reflect.getMetadata(ROLES_KEY, DriverController)).toEqual(['DRIVER']);
     expect(guardNames(DriverController)).toEqual(['JwtAuthGuard', 'RolesGuard']);
   });
@@ -149,7 +151,7 @@ describe('thin controllers pass the authenticated identity, never a client-suppl
   });
 
   it('shipments', async () => {
-    const s = mock('createShipment', 'requestQuote', 'confirmShipment', 'saveLocation', 'getHandoverCodes', 'resetHandover');
+    const s = mock('createShipment', 'requestQuote', 'confirmShipment', 'saveLocation', 'getHandoverCodes', 'resetHandover', 'listMyShipments', 'getMyShipment', 'listOffersForMyShipment');
     const c = new ShipmentsController(s);
     await c.createShipment(user, { a: 1 } as any);
     expect(s.createShipment).toHaveBeenCalledWith('u1', { a: 1, pickupTime: undefined });
@@ -169,6 +171,12 @@ describe('thin controllers pass the authenticated identity, never a client-suppl
     expect(Reflect.getMetadata(ROLES_KEY, ShipmentsController.prototype.resetHandover)).toEqual(['ADMIN']);
     expect(Reflect.getMetadata(PERMISSIONS_KEY, ShipmentsController.prototype.resetHandover)).toEqual(['support.resolve']);
     expect(guardNames(ShipmentsController)).toEqual(['JwtAuthGuard']);
+    await c.listMine(user);
+    expect(s.listMyShipments).toHaveBeenCalledWith('u1');
+    await c.getMine(user, 's1');
+    expect(s.getMyShipment).toHaveBeenCalledWith('u1', 's1');
+    await c.offers(user, 's1');
+    expect(s.listOffersForMyShipment).toHaveBeenCalledWith('u1', 's1');
     await c.getHandoverCodes(user, 's1');
     expect(s.getHandoverCodes).toHaveBeenCalledWith('u1', 's1');
     await c.saveLocation(user, { lat: 1 } as any);

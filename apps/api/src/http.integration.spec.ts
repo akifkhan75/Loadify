@@ -273,6 +273,38 @@ describe('HTTP integration (real pipeline, mocked Prisma)', () => {
       });
     });
 
+    it('customer reads: shipments and offers are owner-only; driver jobs are driver-only and carry no codes', async () => {
+      const ship = UUID.shipment;
+      await request(http).get('/api/v1/shipments').expect(401);
+      await request(http).get(`/api/v1/shipments/${ship}`).expect(401);
+      await request(http).get('/api/v1/shipments/not-a-uuid/offers').set('Authorization', `Bearer ${token()}`).expect(400);
+
+      // a customer without ownership is refused on detail and offers
+      prisma.userProfile.findUnique.mockResolvedValue({ id: 'up1' });
+      prisma.shipment.findUnique.mockResolvedValueOnce({ id: ship, userId: 'someone-else' });
+      await request(http).get(`/api/v1/shipments/${ship}`).set('Authorization', `Bearer ${token()}`).expect(403);
+      prisma.shipment.findUnique.mockResolvedValueOnce({ id: ship, userId: 'someone-else' });
+      await request(http).get(`/api/v1/shipments/${ship}/offers`).set('Authorization', `Bearer ${token()}`).expect(403);
+
+      // the owner sees their list without any handover code
+      prisma.shipment.findMany.mockResolvedValueOnce([{ id: ship, userId: 'up1', status: 'ACCEPTED', otpPickup: '123456', otpDelivery: '654321', driver: null, quote: null, payment: null, cargoProfile: null, createdAt: new Date(), updatedAt: new Date() }]);
+      const list = await request(http).get('/api/v1/shipments').set('Authorization', `Bearer ${token()}`).expect(200);
+      expect(list.body).toHaveLength(1);
+      expect(JSON.stringify(list.body)).not.toMatch(/123456|654321|otp/i);
+
+      // driver endpoints: customers are refused, drivers get jobs without codes
+      await request(http).get('/api/v1/driver/jobs').set('Authorization', `Bearer ${token('USER')}`).expect(403);
+      prisma.driverProfile.findUnique.mockResolvedValueOnce({ id: 'dp1', accountId: 'drv1' });
+      prisma.shipment.findMany.mockResolvedValue([{ id: ship, status: 'ACCEPTED', updatedAt: new Date(), user: { account: { firstName: 'Hira' } }, quote: null, payment: null, cargoProfile: null, proofOfPickup: null, proofOfDelivery: null, otpPickup: '123456', otpDelivery: '654321' }]);
+      const jobs = await request(http).get('/api/v1/driver/jobs').set('Authorization', `Bearer ${token('DRIVER', 'drv1')}`).expect(200);
+      expect(jobs.body.active[0]).toMatchObject({ id: ship, customerFirstName: 'Hira' });
+      expect(JSON.stringify(jobs.body)).not.toMatch(/123456|654321|otp/i);
+    });
+
+    it('the old stub driver endpoint no longer pretends to succeed', async () => {
+      await request(http).post(`/api/v1/driver/requests/${UUID.shipment}/respond`).set('Authorization', `Bearer ${token('DRIVER', 'drv1')}`).send({ response: 'ACCEPT' }).expect(404);
+    });
+
     it('rejects a malformed login body', async () => {
       await request(http).post('/api/v1/auth/login').send({}).expect(400);
     });

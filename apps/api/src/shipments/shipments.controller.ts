@@ -33,6 +33,21 @@ export class ShipmentsController {
     return this.shipmentsService.confirmShipment(user.id, id);
   }
 
+  @Get()
+  async listMine(@CurrentUser() user: any) {
+    return this.shipmentsService.listMyShipments(user.id);
+  }
+
+  @Get(':id')
+  async getMine(@CurrentUser() user: any, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.shipmentsService.getMyShipment(user.id, id);
+  }
+
+  @Get(':id/offers')
+  async offers(@CurrentUser() user: any, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.shipmentsService.listOffersForMyShipment(user.id, id);
+  }
+
   @Get(':id/handover-codes')
   async getHandoverCodes(@CurrentUser() user: any, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.shipmentsService.getHandoverCodes(user.id, id);

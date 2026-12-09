@@ -1,7 +1,7 @@
 import { Injectable, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PricingService } from '../pricing/pricing.service.js';
-import { ShipmentStatus } from '@prisma/client';
+import { OfferStatus, ShipmentStatus } from '@prisma/client';
 import { LIVE_TRACKING_STATUSES } from '../tracking/tracking.service.js';
 import { issueHandoverCodes } from '../common/security/shipment-secrets.js';
 
@@ -62,6 +62,111 @@ export class ShipmentsService {
       }
 
       return shipment;
+    });
+  }
+
+  private static readonly CUSTOMER_SHIPMENT_INCLUDE = {
+    driver: { select: { account: { select: { id: true, firstName: true, lastName: true } } } },
+    quote: { select: { amount: true, currency: true, expiresAt: true } },
+    payment: { select: { amount: true, currency: true, method: true, status: true } },
+    cargoProfile: { select: { cargoType: true, weight: true, description: true } },
+  } as const;
+
+  /** What a customer may see of their own shipment: never handover codes, never a driver's contact details. */
+  private toCustomerShipment(s: any) {
+    const person = s.driver?.account;
+    const driverName = person ? [person.firstName, person.lastName].filter(Boolean).join(' ') || null : null;
+    const money = s.payment ?? s.quote ?? null;
+    return {
+      id: s.id,
+      status: s.status,
+      createdAt: s.createdAt,
+      updatedAt: s.updatedAt,
+      pickupAddress: s.pickupAddress ?? null,
+      dropoffAddress: s.dropoffAddress ?? null,
+      pickupLat: s.pickupLat ?? null,
+      pickupLng: s.pickupLng ?? null,
+      dropoffLat: s.dropoffLat ?? null,
+      dropoffLng: s.dropoffLng ?? null,
+      pickupTime: s.pickupTime ?? null,
+      driver: person ? { accountId: person.id, name: driverName } : null,
+      fare: money ? { amountMinor: money.amount, currency: money.currency } : null,
+      quote: s.quote ? { amountMinor: s.quote.amount, currency: s.quote.currency, expiresAt: s.quote.expiresAt } : null,
+      payment: s.payment ? { method: s.payment.method, status: s.payment.status } : null,
+      cargo: s.cargoProfile ? { type: s.cargoProfile.cargoType, weightKg: s.cargoProfile.weight, description: s.cargoProfile.description ?? null } : null,
+    };
+  }
+
+  /** The caller's own shipments, newest first. */
+  async listMyShipments(userId: string, limit = 50) {
+    const profile = await this.prisma.userProfile.findUnique({ where: { accountId: userId } });
+    if (!profile) return [];
+    const rows = await this.prisma.shipment.findMany({
+      where: { userId: profile.id },
+      orderBy: { createdAt: 'desc' },
+      take: Math.min(Math.max(limit, 1), 100),
+      include: ShipmentsService.CUSTOMER_SHIPMENT_INCLUDE,
+    });
+    return rows.map((r) => this.toCustomerShipment(r));
+  }
+
+  async getMyShipment(userId: string, shipmentId: string) {
+    const profile = await this.prisma.userProfile.findUnique({ where: { accountId: userId } });
+    const row = await this.prisma.shipment.findUnique({
+      where: { id: shipmentId },
+      include: ShipmentsService.CUSTOMER_SHIPMENT_INCLUDE,
+    });
+    if (!row) throw new NotFoundException();
+    if (!profile || row.userId !== profile.id) throw new ForbiddenException();
+    return this.toCustomerShipment(row);
+  }
+
+  /** Driver offers on the caller's shipment, with each offer's latest terms. Owner only. */
+  async listOffersForMyShipment(userId: string, shipmentId: string) {
+    const profile = await this.prisma.userProfile.findUnique({ where: { accountId: userId } });
+    const shipment = await this.prisma.shipment.findUnique({ where: { id: shipmentId }, select: { id: true, userId: true } });
+    if (!shipment) throw new NotFoundException();
+    if (!profile || shipment.userId !== profile.id) throw new ForbiddenException();
+
+    const offers = await this.prisma.offer.findMany({
+      where: { shipmentId, status: { in: [OfferStatus.PENDING, OfferStatus.COUNTERED, OfferStatus.ACCEPTED] } },
+      orderBy: { createdAt: 'asc' },
+      include: {
+        versions: { orderBy: { createdAt: 'desc' }, take: 1 },
+        driver: { select: { account: { select: { firstName: true, lastName: true } } } },
+      },
+    });
+    const vehicleIds = [...new Set(offers.map((o) => o.vehicleId))];
+    const vehicles = vehicleIds.length
+      ? await this.prisma.vehicle.findMany({
+          where: { id: { in: vehicleIds } },
+          select: { id: true, make: true, model: true, year: true, category: { select: { name: true } } },
+        })
+      : [];
+    const byId = new Map(vehicles.map((v) => [v.id, v]));
+
+    return offers.map((o) => {
+      const v = o.versions[0];
+      const person = o.driver?.account;
+      const veh = byId.get(o.vehicleId);
+      return {
+        id: o.id,
+        status: o.status,
+        createdAt: o.createdAt,
+        driverName: person ? [person.firstName, person.lastName].filter(Boolean).join(' ') || null : null,
+        vehicle: veh ? { make: veh.make, model: veh.model, year: veh.year, category: veh.category?.name ?? null } : null,
+        terms: v
+          ? {
+              amountMinor: v.amount,
+              currency: v.currency,
+              note: v.terms ?? null,
+              proposedBy: v.proposedBy,
+              proposedSchedule: v.proposedSchedule ?? null,
+              expiresAt: v.expiresAt,
+              expired: v.expiresAt < new Date(),
+            }
+          : null,
+      };
     });
   }
 

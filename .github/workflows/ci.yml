@@ -78,7 +78,7 @@ jobs:
         run: pnpm --filter api exec prisma db push && pnpm --filter api test:e2e
         continue-on-error: true
 
-      - name: API handover-code tests (real PostgreSQL concurrency)
-        run: pnpm --filter api exec prisma db push && pnpm --filter api exec vitest run src/tracking/handover.integration.spec.ts
+      - name: API real-PostgreSQL tests (handover concurrency, customer/driver reads)
+        run: pnpm --filter api exec prisma db push && pnpm --filter api exec vitest run src/tracking/handover.integration.spec.ts src/journey.integration.spec.ts
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/loadify_test?schema=public

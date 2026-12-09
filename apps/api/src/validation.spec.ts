@@ -33,7 +33,6 @@ import { ProofOfDeliveryDto, ProofOfPickupDto } from './tracking/dto/proof.dto.j
 import { ParseBookingDto } from './ai/dto/ai.dto.js';
 import { CreateCountryDto, UpdateCountryDto } from './countries/dto/country.dto.js';
 import { CreateServiceAreaDto } from './service-areas/dto/service-area.dto.js';
-import { RespondToRequestDto } from './driver/dto/driver.dto.js';
 import { CreateRecurringTemplateDto, UploadShipmentsCsvDto } from './business/dto/business.dto.js';
 import { SendMessageDto } from './chat/dto/chat.dto.js';
 import { isIanaTimezone } from './common/validation/iana-timezone.js';
@@ -284,11 +283,9 @@ describe('small body DTOs', () => {
     await bad(SendMessageDto, { text: 42 });
   });
 
-  it('CreateServiceAreaDto and RespondToRequestDto', async () => {
+  it('CreateServiceAreaDto', async () => {
     await ok(CreateServiceAreaDto, { name: 'Lahore', polygon: { type: 'Polygon' } });
     await bad(CreateServiceAreaDto, { name: 'Lahore', polygon: 'x' });
-    await ok(RespondToRequestDto, { response: 'ACCEPT', newTime: '2030-01-01T00:00:00Z' });
-    await bad(RespondToRequestDto, { response: 'MAYBE' });
   });
 
   it('business DTOs bound CSV size and require a cron-shaped expression', async () => {

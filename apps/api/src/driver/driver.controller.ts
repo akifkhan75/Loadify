@@ -1,6 +1,5 @@
-import { Controller, Get, Post, Body, Param, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, UseGuards } from '@nestjs/common';
 import { Role } from '@prisma/client';
-import { RespondToRequestDto } from './dto/driver.dto.js';
 import { DriverService } from './driver.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../common/guards/roles.guard.js';
@@ -18,8 +17,13 @@ export class DriverController {
     return this.driverService.getDashboard(user.id);
   }
 
-  @Post('requests/:requestId/respond')
-  async respondToRequest(@Param('requestId', new ParseUUIDPipe()) requestId: string, @Body() body: RespondToRequestDto) {
-    return this.driverService.respondToRequest(requestId, body.response, body.newTime);
+  @Get('jobs')
+  async listJobs(@CurrentUser() user: any) {
+    return this.driverService.listMyJobs(user.id);
+  }
+
+  @Get('offers')
+  async listOffers(@CurrentUser() user: any) {
+    return this.driverService.listOpenOffers(user.id);
   }
 }
