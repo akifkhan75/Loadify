@@ -1,66 +1,61 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
+import type { ApiImportBatch, ApiImportResult } from '@loadify/types';
+import { useAuth } from '../../context/AuthContext';
+import { apiClient, formatPKDate } from '../../lib/api';
+import { errorMessage } from '../../lib/errors';
 import {
-  parseShipmentsCsv,
-  generateSampleCsv,
-  ParsedShipmentRow,
   CsvValidationError,
+  MAX_IMPORT_ROWS,
+  ParsedShipmentRow,
+  generateSampleCsv,
+  parseShipmentsCsv,
+  toImportRows,
 } from '../../lib/csv-parser';
-import { formatPKDate } from '../../lib/api';
 
-interface BatchHistoryItem {
-  id: string;
-  uploadedAt: string;
-  filename: string;
-  totalRows: number;
-  successRows: number;
-  failedRows: number;
-  status: 'COMPLETED' | 'PARTIAL' | 'FAILED';
-}
+type History =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'error'; message: string }
+  | { kind: 'ready'; batches: ApiImportBatch[] };
+
+const MAX_SHOWN_ERRORS = 20;
 
 export default function BulkImportPage() {
+  const { activeOrg } = useAuth();
+  const orgId = activeOrg?.id;
+
   const [file, setFile] = useState<File | null>(null);
   const [parsedRows, setParsedRows] = useState<ParsedShipmentRow[]>([]);
   const [errors, setErrors] = useState<CsvValidationError[]>([]);
-  const [totalRows, setTotalRows] = useState(0);
+  const [isParsed, setIsParsed] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
-  const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [result, setResult] = useState<{ created: number; failed: string[] } | null>(null);
+  const [history, setHistory] = useState<History>({ kind: 'idle' });
+  const [reloadKey, setReloadKey] = useState(0);
 
-  // Past batch history
-  const [batches, setBatches] = useState<BatchHistoryItem[]>([
-    {
-      id: 'BATCH-2026-004',
-      uploadedAt: '2026-10-11T16:20:00Z',
-      filename: 'weekly_fmcg_lahore_karachi.csv',
-      totalRows: 18,
-      successRows: 18,
-      failedRows: 0,
-      status: 'COMPLETED',
-    },
-    {
-      id: 'BATCH-2026-003',
-      uploadedAt: '2026-10-09T10:15:00Z',
-      filename: 'textile_export_sundar.csv',
-      totalRows: 12,
-      successRows: 11,
-      failedRows: 1,
-      status: 'PARTIAL',
-    },
-    {
-      id: 'BATCH-2026-002',
-      uploadedAt: '2026-10-07T14:00:00Z',
-      filename: 'cement_consignments_hub.csv',
-      totalRows: 25,
-      successRows: 25,
-      failedRows: 0,
-      status: 'COMPLETED',
-    },
-  ]);
+  useEffect(() => {
+    if (!orgId) return;
+    let cancelled = false;
+    setHistory({ kind: 'loading' });
+    apiClient
+      .getBusinessImports(orgId)
+      .then((batches) => {
+        if (!cancelled) setHistory({ kind: 'ready', batches });
+      })
+      .catch((err) => {
+        if (!cancelled) setHistory({ kind: 'error', message: errorMessage(err, 'Could not load import history') });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [orgId, reloadKey]);
 
   const handleDownloadTemplate = () => {
-    const csvContent = generateSampleCsv();
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob([generateSampleCsv()], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -68,60 +63,59 @@ export default function BulkImportPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = e.target.files?.[0];
     if (!selected) return;
     setFile(selected);
-    setUploadSuccess(null);
+    setIsParsed(false);
+    setParsedRows([]);
+    setErrors([]);
+    setResult(null);
+    setUploadError(null);
 
     const reader = new FileReader();
     reader.onload = (event) => {
-      const text = event.target?.result as string;
-      const res = parseShipmentsCsv(text);
-      setParsedRows(res.validRows);
-      setErrors(res.errors);
-      setTotalRows(res.totalRows);
+      const parsed = parseShipmentsCsv(String(event.target?.result ?? ''));
+      setParsedRows(parsed.validRows);
+      setErrors(parsed.errors);
+      setIsParsed(true);
     };
     reader.readAsText(selected);
   };
 
-  const handleSubmitBatch = () => {
-    if (parsedRows.length === 0) return;
+  const handleSubmitBatch = async () => {
+    if (!orgId || parsedRows.length === 0 || isUploading) return;
     setIsUploading(true);
-
-    setTimeout(() => {
-      const newBatch: BatchHistoryItem = {
-        id: `BATCH-2026-${Math.floor(100 + Math.random() * 900)}`,
-        uploadedAt: new Date().toISOString(),
-        filename: file?.name || 'batch_upload.csv',
-        totalRows: totalRows,
-        successRows: parsedRows.length,
-        failedRows: errors.length,
-        status: errors.length === 0 ? 'COMPLETED' : 'PARTIAL',
-      };
-
-      setBatches([newBatch, ...batches]);
-      setIsUploading(false);
-      setUploadSuccess(
-        `Successfully dispatched batch of ${parsedRows.length} shipments to carrier matching radar!`
-      );
+    setUploadError(null);
+    try {
+      const res: ApiImportResult = await apiClient.uploadBusinessCsv(orgId, toImportRows(parsedRows));
+      setResult({
+        created: res.successfulRows,
+        // The server numbers rows by position in what we sent; map back to the CSV line numbers.
+        failed: res.failures.map((f) => `Row ${parsedRows[f.rowIndex]?.rowNumber ?? f.rowIndex + 2}: ${f.message}`),
+      });
       setFile(null);
+      setIsParsed(false);
       setParsedRows([]);
       setErrors([]);
-      setTotalRows(0);
-    }, 800);
+      setReloadKey((k) => k + 1);
+    } catch (err) {
+      setUploadError(errorMessage(err, 'The upload failed'));
+    } finally {
+      setIsUploading(false);
+    }
   };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
-      {/* Header */}
       <div className="flex-between" style={{ flexWrap: 'wrap', gap: '1rem' }}>
         <div>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: 800 }}>Bulk CSV Shipments & Batch Dispatch</h1>
+          <h1 style={{ fontSize: '1.75rem', fontWeight: 800 }}>Bulk CSV Shipments</h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-            Schedule and dispatch dozens of commercial truck deliveries in a single spreadsheet
+            Create many draft shipments from one spreadsheet (up to {MAX_IMPORT_ROWS.toLocaleString('en-US')} rows)
           </p>
         </div>
         <button onClick={handleDownloadTemplate} className="btn btn-secondary">
@@ -129,209 +123,166 @@ export default function BulkImportPage() {
         </button>
       </div>
 
-      {/* Success Notification */}
-      {uploadSuccess && (
-        <div
-          className="card"
-          style={{
-            background: 'var(--status-success-bg)',
-            borderColor: 'var(--status-success)',
-            color: 'var(--status-success)',
-            fontWeight: 600,
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.75rem',
-          }}
-        >
-          <span>✓</span>
-          <span>{uploadSuccess}</span>
+      {!orgId && (
+        <div className="card" data-testid="no-org" style={{ color: 'var(--text-secondary)' }}>
+          You are not a member of any organization yet.
         </div>
       )}
 
-      {/* Upload Box */}
-      <div
-        className="card"
-        style={{
-          border: '2px dashed var(--border-color)',
-          textAlign: 'center',
-          padding: '3rem 2rem',
-          background: 'rgba(17, 26, 46, 0.4)',
-        }}
-      >
-        <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>📄</div>
-        <h3 style={{ fontSize: '1.25rem', marginBottom: '0.5rem' }}>
-          Select or Drop Shipment CSV
-        </h3>
-        <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem', marginBottom: '1.5rem' }}>
-          File must be encoded in UTF-8 format with Pickup City, Dropoff City, Weight (kg), and Cargo Description
-        </p>
-
-        <label className="btn btn-primary" style={{ cursor: 'pointer' }}>
-          <span>Choose CSV File</span>
-          <input
-            type="file"
-            accept=".csv,text/csv"
-            style={{ display: 'none' }}
-            onChange={handleFileChange}
-          />
-        </label>
-
-        {file && (
-          <div style={{ marginTop: '1rem', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-            Selected: <strong style={{ color: '#FFFFFF' }}>{file.name}</strong> ({(file.size / 1024).toFixed(1)} KB)
+      {result && (
+        <div className="card" role="status" data-testid="import-result" style={{ borderColor: 'var(--status-success)' }}>
+          <div style={{ fontWeight: 700 }}>
+            {result.created} draft shipment{result.created === 1 ? '' : 's'} created
+            {result.failed.length > 0 ? `, ${result.failed.length} row${result.failed.length === 1 ? '' : 's'} failed` : ''}.
           </div>
-        )}
-      </div>
-
-      {/* Validation Feedback & Preview */}
-      {totalRows > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          {/* Summary Strip */}
-          <div
-            className="card"
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: '1rem',
-            }}
-          >
-            <div style={{ display: 'flex', gap: '1.5rem', alignItems: 'center' }}>
-              <div>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>TOTAL ROWS</span>
-                <div style={{ fontSize: '1.25rem', fontWeight: 800 }}>{totalRows}</div>
-              </div>
-              <div>
-                <span style={{ fontSize: '0.75rem', color: 'var(--status-success)' }}>VALID ROWS</span>
-                <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--status-success)' }}>
-                  {parsedRows.length}
-                </div>
-              </div>
-              {errors.length > 0 && (
-                <div>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--status-danger)' }}>INVALID ROWS</span>
-                  <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--status-danger)' }}>
-                    {errors.length}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <button
-              onClick={handleSubmitBatch}
-              disabled={parsedRows.length === 0 || isUploading}
-              className="btn btn-primary"
-            >
-              {isUploading ? 'Validating & Dispatching...' : `Dispatch ${parsedRows.length} Shipments`}
-            </button>
+          <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.25rem' }}>
+            Imported shipments are drafts: they are not quoted, confirmed or offered to drivers yet.{' '}
+            <Link href="/shipments" style={{ color: 'var(--brand-blue)' }}>View shipments</Link>
           </div>
+          {result.failed.length > 0 && (
+            <ul data-testid="server-failures" style={{ margin: '0.75rem 0 0 1.25rem', fontSize: '0.8rem' }}>
+              {result.failed.map((f) => (
+                <li key={f}>{f}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
-          {/* Errors List */}
-          {errors.length > 0 && (
-            <div
-              className="card"
-              style={{
-                background: 'var(--status-danger-bg)',
-                borderColor: 'var(--status-danger)',
-              }}
-            >
-              <h4 style={{ color: 'var(--status-danger)', marginBottom: '0.5rem', fontSize: '0.95rem' }}>
-                ⚠️ Found {errors.length} row issues (these rows will be skipped):
-              </h4>
-              <ul style={{ paddingLeft: '1.25rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                {errors.map((err, idx) => (
-                  <li key={idx} style={{ marginBottom: '0.25rem' }}>
-                    <strong>Row {err.rowNumber}</strong> ({err.column || 'General'}): {err.message}
-                  </li>
-                ))}
-              </ul>
+      {uploadError && (
+        <div className="card" role="alert" data-testid="upload-error" style={{ borderColor: 'var(--status-danger, #ef4444)' }}>
+          {uploadError}
+        </div>
+      )}
+
+      {orgId && (
+        <div className="card">
+          <h3 style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: '0.5rem' }}>Upload a CSV</h3>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginBottom: '1rem' }}>
+            Required columns: Pickup Address, Pickup Latitude, Pickup Longitude, Dropoff Address, Dropoff Latitude,
+            Dropoff Longitude, Weight (kg). Optional: Cargo Description. Other columns are ignored.
+          </p>
+          <input type="file" accept=".csv,text/csv" onChange={handleFileChange} data-testid="csv-input" />
+
+          {file && !isParsed && (
+            <div data-testid="parsing" style={{ marginTop: '1rem', color: 'var(--text-muted)' }}>Reading file…</div>
+          )}
+
+          {file && isParsed && (
+            <div style={{ marginTop: '1rem', display: 'flex', gap: '1.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <span data-testid="valid-count">{parsedRows.length} valid row{parsedRows.length === 1 ? '' : 's'}</span>
+              {errors.length > 0 && <span data-testid="issue-count" style={{ color: 'var(--status-warning, #f59e0b)' }}>{errors.length} issue{errors.length === 1 ? '' : 's'}</span>}
+              <button
+                onClick={handleSubmitBatch}
+                disabled={parsedRows.length === 0 || isUploading}
+                className="btn btn-primary"
+                data-testid="submit-batch"
+              >
+                {isUploading ? 'Creating shipments…' : `Create ${parsedRows.length} draft shipment${parsedRows.length === 1 ? '' : 's'}`}
+              </button>
             </div>
           )}
 
-          {/* Preview Table */}
+          {errors.length > 0 && (
+            <div data-testid="csv-errors" style={{ marginTop: '1rem', fontSize: '0.8rem' }}>
+              Rows with problems are skipped:
+              <ul style={{ margin: '0.5rem 0 0 1.25rem' }}>
+                {errors.slice(0, MAX_SHOWN_ERRORS).map((err, idx) => (
+                  <li key={idx}>
+                    Row {err.rowNumber}{err.column ? ` · ${err.column}` : ''}: {err.message}
+                  </li>
+                ))}
+              </ul>
+              {errors.length > MAX_SHOWN_ERRORS && <div>…and {errors.length - MAX_SHOWN_ERRORS} more.</div>}
+            </div>
+          )}
+
           {parsedRows.length > 0 && (
-            <div>
-              <h3 style={{ fontSize: '1.1rem', marginBottom: '0.75rem' }}>Batch Preview (First 5 Rows)</h3>
+            <div className="table-container" style={{ marginTop: '1rem' }}>
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Row</th>
+                    <th>Pickup</th>
+                    <th>Dropoff</th>
+                    <th>Weight</th>
+                    <th>Cargo</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {parsedRows.slice(0, 5).map((row) => (
+                    <tr key={row.rowNumber} data-testid="preview-row">
+                      <td>#{row.rowNumber}</td>
+                      <td>{row.pickupAddress}</td>
+                      <td>{row.dropoffAddress}</td>
+                      <td>{row.cargoWeightKg} kg</td>
+                      <td>{row.cargoDescription || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {parsedRows.length > 5 && <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Showing 5 of {parsedRows.length} rows.</div>}
+            </div>
+          )}
+        </div>
+      )}
+
+      {orgId && (
+        <div>
+          <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '1rem' }}>Import history</h2>
+
+          {history.kind === 'loading' && (
+            <div className="card" data-testid="history-loading" aria-busy="true" style={{ color: 'var(--text-muted)' }}>
+              Loading…
+            </div>
+          )}
+          {history.kind === 'error' && (
+            <div className="card" role="alert" data-testid="history-error">
+              <div style={{ marginBottom: '0.75rem' }}>{history.message}</div>
+              <button className="btn btn-secondary" onClick={() => setReloadKey((k) => k + 1)}>
+                Retry
+              </button>
+            </div>
+          )}
+          {history.kind === 'ready' &&
+            (history.batches.length === 0 ? (
+              <div className="card" data-testid="no-history" style={{ color: 'var(--text-muted)' }}>
+                No imports yet.
+              </div>
+            ) : (
               <div className="table-container">
                 <table className="table">
                   <thead>
                     <tr>
-                      <th>Row</th>
-                      <th>Pickup</th>
-                      <th>Dropoff</th>
-                      <th>Weight</th>
-                      <th>Cargo</th>
-                      <th>Truck Class</th>
-                      <th>Recipient Phone</th>
+                      <th>Batch</th>
+                      <th>Uploaded (PKT)</th>
+                      <th>Rows</th>
+                      <th>Created</th>
+                      <th>Failed</th>
+                      <th>Status</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {parsedRows.slice(0, 5).map((row) => (
-                      <tr key={row.rowNumber}>
-                        <td>#{row.rowNumber}</td>
-                        <td>{row.pickupCity}: {row.pickupAddress}</td>
-                        <td>{row.dropoffCity}: {row.dropoffAddress}</td>
-                        <td>{row.cargoWeightKg} kg</td>
-                        <td>{row.cargoDescription}</td>
+                    {history.batches.map((b) => (
+                      <tr key={b.id} data-testid="batch-row">
+                        <td style={{ fontWeight: 700, color: '#FFFFFF' }}>{b.id.slice(0, 8).toUpperCase()}</td>
+                        <td style={{ color: 'var(--text-muted)' }}>{formatPKDate(b.createdAt)}</td>
+                        <td>{b.totalRows}</td>
+                        <td style={{ color: 'var(--status-success)', fontWeight: 600 }}>{b.successfulRows}</td>
+                        <td style={{ color: b.failedRows > 0 ? 'var(--status-danger)' : 'var(--text-muted)' }}>{b.failedRows}</td>
                         <td>
-                          <span className="badge badge-info" style={{ fontSize: '0.7rem' }}>
-                            {row.vehicleCategory}
+                          <span className={b.failedRows > 0 ? 'badge badge-warning' : 'badge badge-success'} style={{ fontSize: '0.7rem' }}>
+                            {b.failedRows > 0 && b.successfulRows > 0 ? 'PARTIAL' : b.failedRows > 0 ? 'FAILED' : b.status}
                           </span>
                         </td>
-                        <td style={{ color: 'var(--text-muted)' }}>{row.recipientPhone || '-'}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            </div>
-          )}
+            ))}
         </div>
       )}
-
-      {/* Upload Batch History */}
-      <div>
-        <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '1rem' }}>Previous Import Batches</h2>
-        <div className="table-container">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Batch ID</th>
-                <th>Uploaded At (PKT)</th>
-                <th>Filename</th>
-                <th>Total Rows</th>
-                <th>Dispatched</th>
-                <th>Failed</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {batches.map((b) => (
-                <tr key={b.id}>
-                  <td style={{ fontWeight: 800, color: '#FFFFFF' }}>{b.id}</td>
-                  <td style={{ color: 'var(--text-muted)' }}>{formatPKDate(b.uploadedAt)}</td>
-                  <td>{b.filename}</td>
-                  <td>{b.totalRows}</td>
-                  <td style={{ color: 'var(--status-success)', fontWeight: 600 }}>{b.successRows}</td>
-                  <td style={{ color: b.failedRows > 0 ? 'var(--status-danger)' : 'var(--text-muted)' }}>
-                    {b.failedRows}
-                  </td>
-                  <td>
-                    {b.status === 'COMPLETED' ? (
-                      <span className="badge badge-success">Completed</span>
-                    ) : b.status === 'PARTIAL' ? (
-                      <span className="badge badge-warning">Partial</span>
-                    ) : (
-                      <span className="badge badge-danger">Failed</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
     </div>
   );
 }

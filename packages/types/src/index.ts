@@ -225,6 +225,43 @@ export interface ApiOrganizationDetail {
     members: ApiOrganizationMember[];
 }
 
+export interface ApiImportBatch {
+    id: string;
+    orgId: string;
+    uploadedBy: string;
+    totalRows: number;
+    successfulRows: number;
+    failedRows: number;
+    status: string;
+    createdAt: string;
+}
+
+export interface ApiImportResult extends ApiImportBatch {
+    /** First failed rows only (capped by the server); rowIndex is zero-based. */
+    failures: { rowIndex: number; message: string }[];
+}
+
+/** One row of a bulk shipment import. Coordinates are required; the server re-validates everything. */
+export interface ImportShipmentRow {
+    pickupAddress?: string;
+    dropoffAddress?: string;
+    pickupLat: number;
+    pickupLng: number;
+    dropoffLat: number;
+    dropoffLng: number;
+    cargoWeightKg?: number;
+    cargoDescription?: string;
+}
+
+export interface ApiRecurringTemplate {
+    id: string;
+    cronExpression: string;
+    payloadTemplate: Record<string, unknown>;
+    isActive: boolean;
+    nextRunAt: string | null;
+    createdAt: string;
+}
+
 export interface ApiHandoverCodes {
     /** Null once the pickup proof is submitted, outside the active window, or for legacy shipments. */
     pickupCode: string | null;

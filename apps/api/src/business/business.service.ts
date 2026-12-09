@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Injectable, BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ImportStatus, PaymentStatus, ShipmentStatus } from '@prisma/client';
 import { LIVE_TRACKING_STATUSES } from '../tracking/tracking.service.js';
@@ -14,9 +14,54 @@ const SPEND_STATUSES: PaymentStatus[] = [
 const DASHBOARD_LIST_LIMIT = 10;
 const RECENT_LIMIT = 5;
 
+const MAX_REPORTED_FAILURES = 50;
+
+/** A validation problem in a single import row; its message is safe to show to the uploader. */
+class RowError extends Error {}
+
+const isBlank = (v: unknown) => v === undefined || v === null || String(v).trim() === '';
+const cleanText = (v: unknown, max: number): string | null =>
+  typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null;
+
 @Injectable()
 export class BusinessService {
+  private readonly logger = new Logger(BusinessService.name);
+
   constructor(private prisma: PrismaService) {}
+
+  /** Validates one imported row and maps it to shipment fields. Never trusts client-side validation. */
+  private parseImportRow(row: any) {
+    if (!row || typeof row !== 'object') throw new RowError('Row is not an object');
+    if (['pickupLat', 'pickupLng', 'dropoffLat', 'dropoffLng'].some((k) => isBlank(row[k]))) {
+      throw new RowError('Missing coordinate data');
+    }
+    const pickupLat = Number(row.pickupLat);
+    const pickupLng = Number(row.pickupLng);
+    const dropoffLat = Number(row.dropoffLat);
+    const dropoffLng = Number(row.dropoffLng);
+    const validLat = (v: number) => Number.isFinite(v) && v >= -90 && v <= 90;
+    const validLng = (v: number) => Number.isFinite(v) && v >= -180 && v <= 180;
+    if (!validLat(pickupLat) || !validLat(dropoffLat) || !validLng(pickupLng) || !validLng(dropoffLng)) {
+      throw new RowError('Invalid coordinate data');
+    }
+
+    const weight = isBlank(row.cargoWeightKg) ? NaN : Number(row.cargoWeightKg);
+    if (!isBlank(row.cargoWeightKg) && !(Number.isFinite(weight) && weight > 0 && weight <= 50000)) {
+      throw new RowError('Cargo weight must be a positive number up to 50,000 kg');
+    }
+
+    return {
+      pickupLat,
+      pickupLng,
+      dropoffLat,
+      dropoffLng,
+      pickupAddress: cleanText(row.pickupAddress, 300),
+      dropoffAddress: cleanText(row.dropoffAddress, 300),
+      cargoProfile: Number.isFinite(weight)
+        ? { create: { weight, cargoType: 'GENERAL' as const, description: cleanText(row.cargoDescription, 500) ?? undefined } }
+        : undefined,
+    };
+  }
 
   async checkOrgAccess(orgId: string, accountId: string) {
     const membership = await this.prisma.organizationMembership.findFirst({
@@ -44,47 +89,31 @@ export class BusinessService {
 
     let successful = 0;
     let failed = 0;
+    const failures: { rowIndex: number; message: string }[] = [];
+
+    const userProfile = await this.prisma.userProfile.findUnique({ where: { accountId } });
 
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
       let status: ImportStatus = ImportStatus.COMPLETED;
-      let errorMsg = null;
-      let shipmentId = null;
+      let errorMsg: string | null = null;
+      let shipmentId: string | null = null;
 
       try {
-        const userProfile = await this.prisma.userProfile.findUnique({ where: { accountId } });
-        if (!userProfile) throw new Error('UserProfile not found');
-
-        if (!row.pickupLat || !row.pickupLng || !row.dropoffLat || !row.dropoffLng) {
-          throw new Error('Missing coordinate data');
-        }
-
-        const pickupLat = parseFloat(row.pickupLat);
-        const pickupLng = parseFloat(row.pickupLng);
-        const dropoffLat = parseFloat(row.dropoffLat);
-        const dropoffLng = parseFloat(row.dropoffLng);
-        const validLat = (v: number) => Number.isFinite(v) && v >= -90 && v <= 90;
-        const validLng = (v: number) => Number.isFinite(v) && v >= -180 && v <= 180;
-        if (!validLat(pickupLat) || !validLat(dropoffLat) || !validLng(pickupLng) || !validLng(dropoffLng)) {
-          throw new Error('Invalid coordinate data');
-        }
-
+        if (!userProfile) throw new RowError('UserProfile not found');
+        const data = this.parseImportRow(row);
         const shipment = await this.prisma.shipment.create({
-          data: {
-            userId: userProfile.id,
-            pickupLat,
-            pickupLng,
-            dropoffLat,
-            dropoffLng,
-            status: 'PENDING',
-          }
+          data: { userId: userProfile.id, status: 'PENDING', ...data },
         });
         shipmentId = shipment.id;
         successful++;
       } catch (err: any) {
         status = ImportStatus.FAILED;
-        errorMsg = err.message;
+        // Only our own validation messages are shown; anything else (e.g. a database error) stays server-side.
+        errorMsg = err instanceof RowError ? err.message : 'Could not create this shipment';
+        if (!(err instanceof RowError)) this.logger.error(`Import row ${i} failed: ${err?.message}`);
         failed++;
+        if (failures.length < MAX_REPORTED_FAILURES) failures.push({ rowIndex: i, message: errorMsg });
       }
 
       await this.prisma.shipmentImportRow.create({
@@ -102,13 +131,14 @@ export class BusinessService {
     const updatedBatch = await this.prisma.shipmentImportBatch.update({
       where: { id: batch.id },
       data: {
-        status: failed > 0 ? ImportStatus.COMPLETED : ImportStatus.COMPLETED, // could be partially failed
+        // The enum has no PARTIAL: FAILED only when no shipment was created at all (counts carry the detail).
+        status: successful === 0 ? ImportStatus.FAILED : ImportStatus.COMPLETED,
         successfulRows: successful,
         failedRows: failed
       }
     });
 
-    return updatedBatch;
+    return { ...updatedBatch, failures };
   }
 
   async getImportBatches(orgId: string, accountId: string) {

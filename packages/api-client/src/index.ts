@@ -20,6 +20,10 @@ import {
   ApiDashboard,
   ApiHandoverCodes,
   ApiOrganizationDetail,
+  ApiRecurringTemplate,
+  ApiImportBatch,
+  ApiImportResult,
+  ImportShipmentRow,
 } from '@loadify/types';
 
 export class LoadifyApiClient {
@@ -347,12 +351,12 @@ export class LoadifyApiClient {
     return res.data;
   }
 
-  async uploadBusinessCsv(orgId: string, rows: any[]): Promise<any> {
-    const res = await this.client.post(`/v1/business/${orgId}/imports`, { rows });
+  async uploadBusinessCsv(orgId: string, rows: ImportShipmentRow[]): Promise<ApiImportResult> {
+    const res = await this.client.post<ApiImportResult>(`/v1/business/${orgId}/imports`, { rows });
     return res.data;
   }
 
-  async getBusinessImports(orgId: string): Promise<any[]> {
+  async getBusinessImports(orgId: string): Promise<ApiImportBatch[]> {
     const res = await this.client.get(`/v1/business/${orgId}/imports`);
     return res.data;
   }
@@ -369,7 +373,7 @@ export class LoadifyApiClient {
     return res.data;
   }
 
-  async getRecurringTemplates(orgId: string): Promise<any[]> {
+  async getRecurringTemplates(orgId: string): Promise<ApiRecurringTemplate[]> {
     const res = await this.client.get(`/v1/business/${orgId}/recurring`);
     return res.data;
   }

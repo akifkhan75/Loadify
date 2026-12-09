@@ -239,4 +239,87 @@ describe('BusinessService', () => {
     const rows: any[] = await service.getOrgShipments('o1', 'a1');
     expect(rows).toEqual([{ id: 's1', status: 'ACCEPTED' }]);
   });
+
+  describe('uploadShipmentsCsv — row mapping and reporting', () => {
+    const base = { pickupLat: 24.86, pickupLng: 67.0, dropoffLat: 31.5, dropoffLng: 74.3 };
+
+    it('stores trimmed addresses and creates a cargo profile from the weight and description', async () => {
+      await service.uploadShipmentsCsv('o', 'a', [
+        { ...base, pickupAddress: '  Plot 42, SITE Area ', dropoffAddress: 'Sundar Estate', cargoWeightKg: '2400', cargoDescription: ' Textile cartons ' },
+      ]);
+      const data = prisma.shipment.create.mock.calls[0][0].data;
+      expect(data).toMatchObject({
+        userId: 'p1',
+        status: 'PENDING',
+        pickupAddress: 'Plot 42, SITE Area',
+        dropoffAddress: 'Sundar Estate',
+        cargoProfile: { create: { weight: 2400, cargoType: 'GENERAL', description: 'Textile cartons' } },
+      });
+    });
+
+    it('treats a zero coordinate as valid (only blank values are "missing")', async () => {
+      const res: any = await service.uploadShipmentsCsv('o', 'a', [{ pickupLat: 0, pickupLng: 0, dropoffLat: '0', dropoffLng: '0' }]);
+      expect(res).toMatchObject({ successfulRows: 1, failedRows: 0 });
+    });
+
+    it('creates shipments without a cargo profile when no weight is given, and nulls blank addresses', async () => {
+      await service.uploadShipmentsCsv('o', 'a', [{ ...base, pickupAddress: '   ', cargoDescription: 'orphan description' }]);
+      const data = prisma.shipment.create.mock.calls[0][0].data;
+      expect(data.cargoProfile).toBeUndefined();
+      expect(data.pickupAddress).toBeNull();
+      expect(data.dropoffAddress).toBeNull();
+    });
+
+    it.each([['0'], ['-5'], ['abc'], ['50001'], [999999]])('rejects an invalid cargo weight (%j) on the server too', async (w) => {
+      const res: any = await service.uploadShipmentsCsv('o', 'a', [{ ...base, cargoWeightKg: w }]);
+      expect(res.failedRows).toBe(1);
+      expect(res.failures[0].message).toMatch(/weight/i);
+      expect(prisma.shipment.create).not.toHaveBeenCalled();
+    });
+
+    it('truncates over-long text instead of storing it unbounded', async () => {
+      await service.uploadShipmentsCsv('o', 'a', [{ ...base, pickupAddress: 'x'.repeat(1000), cargoWeightKg: 10, cargoDescription: 'y'.repeat(1000) }]);
+      const data = prisma.shipment.create.mock.calls[0][0].data;
+      expect(data.pickupAddress).toHaveLength(300);
+      expect(data.cargoProfile.create.description).toHaveLength(500);
+    });
+
+    it('reports which rows failed and why, without aborting the batch', async () => {
+      const res: any = await service.uploadShipmentsCsv('o', 'a', [base, { ...base, pickupLat: 95 }, { pickupLat: 1 }, base]);
+      expect(res).toMatchObject({ successfulRows: 2, failedRows: 2 });
+      expect(res.failures).toEqual([
+        { rowIndex: 1, message: 'Invalid coordinate data' },
+        { rowIndex: 2, message: 'Missing coordinate data' },
+      ]);
+    });
+
+    it('marks the batch FAILED only when no shipment was created, COMPLETED otherwise', async () => {
+      const allBad: any = await service.uploadShipmentsCsv('o', 'a', [{}, {}]);
+      expect(allBad.status).toBe('FAILED');
+      const mixed: any = await service.uploadShipmentsCsv('o', 'a', [{}, base]);
+      expect(mixed).toMatchObject({ status: 'COMPLETED', successfulRows: 1, failedRows: 1 });
+    });
+
+    it('rejects non-object rows', async () => {
+      const res: any = await service.uploadShipmentsCsv('o', 'a', [null, 'text', 7]);
+      expect(res.failures.map((f: any) => f.message)).toEqual(['Row is not an object', 'Row is not an object', 'Row is not an object']);
+    });
+
+    it('does not leak internal errors to the uploader but still records the failed row', async () => {
+      prisma.shipment.create.mockRejectedValueOnce(new Error('connection to "db-prod-3.internal:5432" refused'));
+      const res: any = await service.uploadShipmentsCsv('o', 'a', [base]);
+      expect(res.failures).toEqual([{ rowIndex: 0, message: 'Could not create this shipment' }]);
+      expect(JSON.stringify(res)).not.toContain('db-prod-3');
+      expect(prisma.shipmentImportRow.create.mock.calls[0][0].data.errorMsg).toBe('Could not create this shipment');
+    });
+
+    it('looks up the uploader profile once per batch, and caps the number of reported failures', async () => {
+      const rows = Array.from({ length: 80 }, () => ({}));
+      const res: any = await service.uploadShipmentsCsv('o', 'a', rows);
+      expect(prisma.userProfile.findUnique).toHaveBeenCalledTimes(1);
+      expect(res.failedRows).toBe(80);
+      expect(res.failures).toHaveLength(50);
+      expect(prisma.shipmentImportRow.create).toHaveBeenCalledTimes(80);
+    });
+  });
 });

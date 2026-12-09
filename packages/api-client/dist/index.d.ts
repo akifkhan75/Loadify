@@ -1,4 +1,4 @@
-import { BookingSchedule, AvailableDriver, RideInfoFromAI, Language, ChatMessage, ServiceLevel, RideRequest, AuthResponse, AuthUser, ApiShipment, ApiQuote, ApiOffer, ApiTrackingLocation, ApiOrganization, ApiDashboard, ApiHandoverCodes, ApiOrganizationDetail } from '@loadify/types';
+import { BookingSchedule, AvailableDriver, RideInfoFromAI, Language, ChatMessage, ServiceLevel, RideRequest, AuthResponse, AuthUser, ApiShipment, ApiQuote, ApiOffer, ApiTrackingLocation, ApiOrganization, ApiDashboard, ApiHandoverCodes, ApiOrganizationDetail, ApiRecurringTemplate, ApiImportBatch, ApiImportResult, ImportShipmentRow } from '@loadify/types';
 export declare class LoadifyApiClient {
     private client;
     private token;
@@ -106,10 +106,10 @@ export declare class LoadifyApiClient {
     getOrganization(orgId: string): Promise<ApiOrganizationDetail>;
     addOrganizationMember(orgId: string, accountId: string, role?: string): Promise<any>;
     getBusinessDashboard(orgId: string): Promise<ApiDashboard>;
-    uploadBusinessCsv(orgId: string, rows: any[]): Promise<any>;
-    getBusinessImports(orgId: string): Promise<any[]>;
+    uploadBusinessCsv(orgId: string, rows: ImportShipmentRow[]): Promise<ApiImportResult>;
+    getBusinessImports(orgId: string): Promise<ApiImportBatch[]>;
     createRecurringTemplate(orgId: string, cronExpression: string, payloadTemplate: any): Promise<any>;
-    getRecurringTemplates(orgId: string): Promise<any[]>;
+    getRecurringTemplates(orgId: string): Promise<ApiRecurringTemplate[]>;
     getBusinessShipments(orgId: string): Promise<any[]>;
     parseRideRequestWithAI(prompt: string, language?: Language): Promise<RideInfoFromAI>;
     findDrivers(vehicleId: string, schedule: BookingSchedule, serviceLevel: ServiceLevel, userId: string): Promise<AvailableDriver[]>;
