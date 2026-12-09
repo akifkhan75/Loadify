@@ -40,6 +40,7 @@ describe('DriverService', () => {
       cargoProfile: { cargoType: 'GENERAL', weight: 1200, description: 'boxes' },
       proofOfPickup: null,
       proofOfDelivery: null,
+      chat: { id: 'chat-1' },
       ...over,
     });
 
@@ -68,10 +69,11 @@ describe('DriverService', () => {
         fare: { amountMinor: 950000, currency: 'PKR' },
         payment: { method: 'CASH', status: 'PENDING' },
         cargo: { type: 'GENERAL', weightKg: 1200, description: 'boxes' },
+        chatId: 'chat-1',
         pickupProofSubmitted: false,
         deliveryProofSubmitted: false,
       });
-      expect(active[1]).toMatchObject({ customerFirstName: null, fare: { amountMinor: 900000, currency: 'PKR' }, payment: null, cargo: null, pickupProofSubmitted: true, deliveryProofSubmitted: true });
+      expect(active[1]).toMatchObject({ chatId: 'chat-1', customerFirstName: null, fare: { amountMinor: 900000, currency: 'PKR' }, payment: null, cargo: null, pickupProofSubmitted: true, deliveryProofSubmitted: true });
     });
 
     it('never selects or returns handover codes or customer contact details', async () => {

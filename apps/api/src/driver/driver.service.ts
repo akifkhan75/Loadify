@@ -33,6 +33,7 @@ export class DriverService {
       cargoProfile: { select: { cargoType: true, weight: true, description: true } },
       proofOfPickup: { select: { id: true } },
       proofOfDelivery: { select: { id: true } },
+      chat: { select: { id: true } },
     } as const;
 
     const [active, recent] = await Promise.all([
@@ -66,6 +67,7 @@ export class DriverService {
         fare: money ? { amountMinor: money.amount, currency: money.currency } : null,
         payment: s.payment ? { method: s.payment.method, status: s.payment.status } : null,
         cargo: s.cargoProfile ? { type: s.cargoProfile.cargoType, weightKg: s.cargoProfile.weight, description: s.cargoProfile.description ?? null } : null,
+        chatId: s.chat?.id ?? null,
         pickupProofSubmitted: !!s.proofOfPickup,
         deliveryProofSubmitted: !!s.proofOfDelivery,
       };

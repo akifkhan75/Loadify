@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { ShipmentsService } from './shipments/shipments.service.js';
 import { DriverService } from './driver/driver.service.js';
+import { OffersService } from './offers/offers.service.js';
 
 // Real-PostgreSQL checks for the customer/driver read paths. Skipped unless TEST_DATABASE_URL points at a migrated DB:
 //   TEST_DATABASE_URL=postgresql://... pnpm --filter api exec vitest run src/journey.integration.spec.ts
@@ -10,6 +11,7 @@ describe.skipIf(!url)('customer & driver journey reads (real PostgreSQL)', () =>
   let prisma: PrismaClient;
   let shipments: ShipmentsService;
   let drivers: DriverService;
+  let offersSvc: OffersService;
 
   const ids: Record<string, string> = {};
   const uniq = () => `${Date.now()}${Math.floor(Math.random() * 1e6)}`;
@@ -18,6 +20,7 @@ describe.skipIf(!url)('customer & driver journey reads (real PostgreSQL)', () =>
     prisma = new PrismaClient({ datasources: { db: { url: url! } } });
     shipments = new ShipmentsService(prisma as any, {} as any);
     drivers = new DriverService(prisma as any);
+    offersSvc = new OffersService(prisma as any);
 
     const mk = (role: 'USER' | 'DRIVER', firstName: string, lastName: string | null = null) =>
       prisma.account.create({ data: { mobile: `+92${uniq()}`, role, firstName, lastName } });
@@ -133,5 +136,75 @@ describe.skipIf(!url)('customer & driver journey reads (real PostgreSQL)', () =>
     expect(openIds).not.toContain(stale.id);
     expect(open.find((o) => o.id === live.id)).toMatchObject({ pickupAddress: 'Sundar Estate, Lahore', terms: { amountMinor: 700000 }, cargo: { weightKg: 2400 } });
     expect((await drivers.listOpenOffers(ids.driverB)).map((o) => o.id)).not.toContain(live.id);
+  });
+
+  describe('offer acceptance (the single-winner invariant, on a real database)', () => {
+    async function twoDriverOffers() {
+      const s = await newShipment();
+      const mkOffer = async (driverProfileId: string) => {
+        const o = await prisma.offer.create({ data: { shipmentId: s.id, driverId: driverProfileId, vehicleId: ids.vehicle } });
+        await prisma.offerVersion.create({ data: { offerId: o.id, amount: 800000, currency: 'PKR', proposedBy: 'USER', expiresAt: new Date(Date.now() + 600_000) } });
+        return o;
+      };
+      return { s, a: await mkOffer(ids.dpA), b: await mkOffer(ids.dpB) };
+    }
+
+    it('lets exactly one of two drivers win when both accept at once; the loser is rejected and nothing is duplicated', async () => {
+      const { s, a, b } = await twoDriverOffers();
+      const results = await Promise.allSettled([
+        offersSvc.driverAcceptOffer(ids.driverA, a.id),
+        offersSvc.driverAcceptOffer(ids.driverB, b.id),
+      ]);
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
+
+      const row = await prisma.shipment.findUniqueOrThrow({ where: { id: s.id } });
+      expect(row.status).toBe('ACCEPTED');
+      expect([ids.dpA, ids.dpB]).toContain(row.driverId);
+      const statuses = (await prisma.offer.findMany({ where: { shipmentId: s.id } })).map((o) => o.status).sort();
+      expect(statuses).toEqual(['ACCEPTED', 'REJECTED']);
+      expect(await prisma.chat.count({ where: { shipmentId: s.id } })).toBe(1);
+      expect(await prisma.offerVersion.count({ where: { offer: { shipmentId: s.id }, isAccepted: true } })).toBe(1);
+    });
+
+    it('issues fresh 6-digit codes on assignment, keeps them out of the winner\'s response, and lets only the customer read them', async () => {
+      const { s, a } = await twoDriverOffers();
+      const result: any = await offersSvc.driverAcceptOffer(ids.driverA, a.id);
+      expect(result).not.toHaveProperty('otpPickup');
+      expect(result).not.toHaveProperty('otpDelivery');
+
+      const row = await prisma.shipment.findUniqueOrThrow({ where: { id: s.id } });
+      expect(row.otpPickup).toMatch(/^\d{6}$/);
+      expect(row.otpDelivery).toMatch(/^\d{6}$/);
+      expect(row.otpFailedAttempts).toBe(0);
+      expect(await shipments.getHandoverCodes(ids.customer, s.id)).toEqual({ pickupCode: row.otpPickup, deliveryCode: row.otpDelivery });
+      await expect(shipments.getHandoverCodes(ids.driverA, s.id)).rejects.toThrow();
+
+      const mine: any = await shipments.getMyShipment(ids.customer, s.id);
+      expect(mine.chatId).toBeTruthy();
+      expect(mine.driver.accountId).toBe(ids.driverA);
+      expect(JSON.stringify(mine)).not.toContain(row.otpDelivery!);
+      const jobs: any = await drivers.listMyJobs(ids.driverA);
+      expect(jobs.active.find((j: any) => j.id === s.id).chatId).toBe(mine.chatId);
+    });
+
+    it('lets the customer accept an offer, with the same guarantees, and refuses a second acceptance', async () => {
+      const { s, a, b } = await twoDriverOffers();
+      await offersSvc.userAcceptOffer(ids.customer, b.id);
+      const row = await prisma.shipment.findUniqueOrThrow({ where: { id: s.id } });
+      expect(row.driverId).toBe(ids.dpB);
+      expect(row.otpDelivery).toMatch(/^\d{6}$/);
+      expect((await prisma.offer.findUniqueOrThrow({ where: { id: a.id } })).status).toBe('REJECTED');
+      await expect(offersSvc.userAcceptOffer(ids.customer, a.id)).rejects.toThrow();
+      expect(await prisma.chat.count({ where: { shipmentId: s.id } })).toBe(1);
+    });
+
+    it('refuses to accept an offer whose terms have expired', async () => {
+      const s = await newShipment();
+      const o = await prisma.offer.create({ data: { shipmentId: s.id, driverId: ids.dpA, vehicleId: ids.vehicle } });
+      await prisma.offerVersion.create({ data: { offerId: o.id, amount: 1, currency: 'PKR', proposedBy: 'USER', expiresAt: new Date(Date.now() - 1000) } });
+      await expect(offersSvc.driverAcceptOffer(ids.driverA, o.id)).rejects.toThrow(/expired/);
+      expect((await prisma.shipment.findUniqueOrThrow({ where: { id: s.id } })).status).toBe('PENDING');
+    });
   });
 });

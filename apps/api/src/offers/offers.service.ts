@@ -108,6 +108,9 @@ export class OffersService {
         });
       }
 
+      // The customer and the assigned driver get a private chat for this shipment.
+      await tx.chat.upsert({ where: { shipmentId: offer.shipmentId }, create: { shipmentId: offer.shipmentId }, update: {} });
+
       // Reject all sibling offers
       await tx.offer.updateMany({
         where: {
@@ -182,6 +185,9 @@ export class OffersService {
           data: { isAccepted: true }
         });
       }
+
+      // The customer and the assigned driver get a private chat for this shipment.
+      await tx.chat.upsert({ where: { shipmentId: offer.shipmentId }, create: { shipmentId: offer.shipmentId }, update: {} });
 
       // Reject all sibling offers
       await tx.offer.updateMany({

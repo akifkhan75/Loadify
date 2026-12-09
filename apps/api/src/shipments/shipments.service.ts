@@ -70,6 +70,7 @@ export class ShipmentsService {
     quote: { select: { amount: true, currency: true, expiresAt: true } },
     payment: { select: { amount: true, currency: true, method: true, status: true } },
     cargoProfile: { select: { cargoType: true, weight: true, description: true } },
+    chat: { select: { id: true } },
   } as const;
 
   /** What a customer may see of their own shipment: never handover codes, never a driver's contact details. */
@@ -90,6 +91,7 @@ export class ShipmentsService {
       dropoffLng: s.dropoffLng ?? null,
       pickupTime: s.pickupTime ?? null,
       driver: person ? { accountId: person.id, name: driverName } : null,
+      chatId: s.chat?.id ?? null,
       fare: money ? { amountMinor: money.amount, currency: money.currency } : null,
       quote: s.quote ? { amountMinor: s.quote.amount, currency: s.quote.currency, expiresAt: s.quote.expiresAt } : null,
       payment: s.payment ? { method: s.payment.method, status: s.payment.status } : null,

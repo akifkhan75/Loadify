@@ -462,6 +462,7 @@ describe('ShipmentsService', () => {
       quote: { amount: 900000, currency: 'PKR', expiresAt: new Date('2026-12-02T01:00:00Z') },
       payment: { amount: 950000, currency: 'PKR', method: 'ONLINE', status: 'PENDING' },
       cargoProfile: { cargoType: 'GENERAL', weight: 1200, description: null },
+      chat: { id: 'chat-1' },
       otpPickup: '123456',
       otpDelivery: '654321',
       otpFailedAttempts: 1,
@@ -500,6 +501,7 @@ describe('ShipmentsService', () => {
         pickupAddress: 'Lahore',
         dropoffAddress: null,
         driver: { accountId: 'acc-driver-1', name: 'Rashid Khan' },
+        chatId: 'chat-1',
         fare: { amountMinor: 950000, currency: 'PKR' },
         quote: { amountMinor: 900000, currency: 'PKR' },
         payment: { method: 'ONLINE', status: 'PENDING' },
@@ -511,9 +513,9 @@ describe('ShipmentsService', () => {
     });
 
     it('maps shipments with no driver, quote, payment or cargo', async () => {
-      prisma.shipment.findMany.mockResolvedValue([row({ driver: null, quote: null, payment: null, cargoProfile: null })]);
+      prisma.shipment.findMany.mockResolvedValue([row({ driver: null, quote: null, payment: null, cargoProfile: null, chat: null })]);
       const [s]: any[] = await service.listMyShipments('acc-user-1');
-      expect(s).toMatchObject({ driver: null, fare: null, quote: null, payment: null, cargo: null });
+      expect(s).toMatchObject({ driver: null, chatId: null, fare: null, quote: null, payment: null, cargo: null });
     });
 
     it('names a driver with a missing name as null rather than inventing one', async () => {

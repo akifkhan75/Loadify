@@ -32,6 +32,7 @@ describe('OffersService', () => {
 
   beforeEach(async () => {
     txMock = {
+      chat: { upsert: vi.fn().mockResolvedValue({}) },
       offer: {
         update: vi.fn(),
         updateMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -195,6 +196,25 @@ describe('OffersService', () => {
       });
     });
 
+    it('creates the shipment chat in the same transaction as the assignment', async () => {
+      prisma.driverProfile.findUnique.mockResolvedValue(mockDriver);
+      prisma.offer.findUnique.mockResolvedValue(mockOffer);
+      txMock.shipment.updateMany.mockResolvedValue({ count: 1 });
+      txMock.offer.update.mockResolvedValue({});
+      txMock.offerVersion.update.mockResolvedValue({});
+      txMock.shipment.findUniqueOrThrow.mockResolvedValue({ id: 'ship-1', status: ShipmentStatus.ACCEPTED });
+      await service.driverAcceptOffer('acc-driver-1', 'offer-1');
+      expect(txMock.chat.upsert).toHaveBeenCalledWith({ where: { shipmentId: 'ship-1' }, create: { shipmentId: 'ship-1' }, update: {} });
+    });
+
+    it('creates no chat when another driver already won the shipment', async () => {
+      prisma.driverProfile.findUnique.mockResolvedValue(mockDriver);
+      prisma.offer.findUnique.mockResolvedValue(mockOffer);
+      txMock.shipment.updateMany.mockResolvedValue({ count: 0 });
+      await expect(service.driverAcceptOffer('acc-driver-1', 'offer-1')).rejects.toThrow();
+      expect(txMock.chat.upsert).not.toHaveBeenCalled();
+    });
+
     it('never returns the handover codes to the accepting driver', async () => {
       prisma.driverProfile.findUnique.mockResolvedValue(mockDriver);
       prisma.offer.findUnique.mockResolvedValue(mockOffer);
@@ -255,6 +275,17 @@ describe('OffersService', () => {
   // ─── userAcceptOffer — Atomic Single-Winner ──────────────────
 
   describe('userAcceptOffer', () => {
+    it('creates the shipment chat when the customer accepts an offer too', async () => {
+      prisma.userProfile.findUnique.mockResolvedValue(mockUserProfile);
+      prisma.offer.findUnique.mockResolvedValue(mockOffer);
+      txMock.shipment.updateMany.mockResolvedValue({ count: 1 });
+      txMock.offer.update.mockResolvedValue({});
+      txMock.offerVersion.update.mockResolvedValue({});
+      txMock.shipment.findUniqueOrThrow.mockResolvedValue({ id: 'ship-1', status: ShipmentStatus.ACCEPTED });
+      await service.userAcceptOffer('acc-user-1', 'offer-1');
+      expect(txMock.chat.upsert).toHaveBeenCalledWith({ where: { shipmentId: 'ship-1' }, create: { shipmentId: 'ship-1' }, update: {} });
+    });
+
     it('should atomically assign driver and accept offer (single winner)', async () => {
       prisma.userProfile.findUnique.mockResolvedValue(mockUserProfile);
       prisma.offer.findUnique.mockResolvedValue(mockOffer);
