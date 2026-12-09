@@ -149,7 +149,7 @@ describe('thin controllers pass the authenticated identity, never a client-suppl
   });
 
   it('shipments', async () => {
-    const s = mock('createShipment', 'requestQuote', 'confirmShipment', 'saveLocation', 'getHandoverCodes');
+    const s = mock('createShipment', 'requestQuote', 'confirmShipment', 'saveLocation', 'getHandoverCodes', 'resetHandover');
     const c = new ShipmentsController(s);
     await c.createShipment(user, { a: 1 } as any);
     expect(s.createShipment).toHaveBeenCalledWith('u1', { a: 1, pickupTime: undefined });
@@ -161,6 +161,14 @@ describe('thin controllers pass the authenticated identity, never a client-suppl
     expect(s.requestQuote).toHaveBeenCalledWith('u1', 's1');
     await c.confirmShipment(user, 's1');
     expect(s.confirmShipment).toHaveBeenCalledWith('u1', 's1');
+    await c.resetHandover({ id: 'adm' }, 's1', { reason: 'driver locked out, verified' });
+    expect(s.resetHandover).toHaveBeenLastCalledWith('adm', 's1', 'driver locked out, verified', false);
+    await c.resetHandover({ id: 'adm' }, 's1', { reason: 'code leaked in public chat', regenerate: true });
+    expect(s.resetHandover).toHaveBeenLastCalledWith('adm', 's1', 'code leaked in public chat', true);
+    expect(guardNames(ShipmentsController, 'resetHandover')).toEqual(['RolesGuard', 'PermissionsGuard', 'AdminIpAllowlistGuard', 'MfaGuard']);
+    expect(Reflect.getMetadata(ROLES_KEY, ShipmentsController.prototype.resetHandover)).toEqual(['ADMIN']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, ShipmentsController.prototype.resetHandover)).toEqual(['support.resolve']);
+    expect(guardNames(ShipmentsController)).toEqual(['JwtAuthGuard']);
     await c.getHandoverCodes(user, 's1');
     expect(s.getHandoverCodes).toHaveBeenCalledWith('u1', 's1');
     await c.saveLocation(user, { lat: 1 } as any);

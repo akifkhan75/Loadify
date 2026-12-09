@@ -109,4 +109,40 @@ describe.skipIf(!url)('handover codes (real PostgreSQL)', () => {
     const s = await newShipment({ id: randomUUID() });
     expect(s.otpFailedAttempts).toBe(0);
   });
+
+  it('an admin reset unlocks a locked handover; regenerating swaps in new codes and the old ones stop working', async () => {
+    const s = await newShipment();
+    for (let i = 0; i < 5; i++) await tracking.submitProofOfDelivery(ids.driver, s.id, { otpProvided: '000000' }).catch(() => undefined);
+    await expect(tracking.submitProofOfDelivery(ids.driver, s.id, { otpProvided: '654321' })).rejects.toThrow(/Too many/);
+
+    const adminId = ids.customer; // any account id works as the audit actor for this DB-level check
+    await shipments.resetHandover(adminId, s.id, 'driver locked out; identity confirmed by phone');
+    expect((await prisma.shipment.findUniqueOrThrow({ where: { id: s.id } })).otpFailedAttempts).toBe(0);
+
+    await shipments.resetHandover(adminId, s.id, 'customer reports the code was shared publicly', true);
+    const after = await prisma.shipment.findUniqueOrThrow({ where: { id: s.id } });
+    expect(after.otpDelivery).toMatch(/^\d{6}$/);
+    const log = await prisma.auditLog.findMany({ where: { entityId: s.id, action: 'HANDOVER_RESET' }, orderBy: { createdAt: 'asc' } });
+    expect(log).toHaveLength(2);
+    expect((log[0].details as any).previousFailedAttempts).toBe(5);
+    expect((log[1].details as any).regenerated).toBe(true);
+
+    const stale = '654321' === after.otpDelivery ? '123456' : '654321';
+    await expect(tracking.submitProofOfDelivery(ids.driver, s.id, { otpProvided: stale })).rejects.toThrow('Invalid OTP');
+    await expect(tracking.submitProofOfDelivery(ids.driver, s.id, { otpProvided: after.otpDelivery! })).resolves.toBeDefined();
+  });
+
+  it('a reset also gives a legacy shipment (no codes) real ones', async () => {
+    const s = await newShipment({ otpPickup: null, otpDelivery: null });
+    await shipments.resetHandover(ids.customer, s.id, 'issuing codes to a legacy shipment', true);
+    const row = await prisma.shipment.findUniqueOrThrow({ where: { id: s.id } });
+    expect(row.otpPickup).toMatch(/^\d{6}$/);
+    expect(row.otpDelivery).toMatch(/^\d{6}$/);
+    await expect(tracking.submitProofOfPickup(ids.driver, s.id, {})).rejects.toThrow('Invalid OTP');
+  });
+
+  it('refuses to reset a finished shipment', async () => {
+    const s = await newShipment({ status: 'DELIVERED' });
+    await expect(shipments.resetHandover(ids.customer, s.id, 'should be refused for a delivered job')).rejects.toThrow(/in-progress/);
+  });
 });

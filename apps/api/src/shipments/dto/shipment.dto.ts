@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsISO8601, IsNotEmpty, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsISO8601, IsNotEmpty, IsOptional, IsString, MaxLength, MinLength, ValidateNested } from 'class-validator';
 import { IsLat, IsLng } from '../../common/validation/coordinates.js';
 import { CargoProfileDto } from '../../cargo/dto/cargo.dto.js';
 
@@ -31,6 +31,13 @@ export class CreateShipmentDto {
   @ValidateNested({ each: true })
   @Type(() => StopDto)
   stops?: StopDto[];
+}
+
+export class ResetHandoverDto {
+  /** Recorded in the audit log; must be a real explanation, not a placeholder. */
+  @IsString() @MinLength(10) @MaxLength(500) reason!: string;
+  /** Also issue brand-new pickup and delivery codes (e.g. if a code may have leaked). */
+  @IsOptional() @IsBoolean() regenerate?: boolean;
 }
 
 export class SaveLocationDto {

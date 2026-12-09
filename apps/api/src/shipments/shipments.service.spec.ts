@@ -394,4 +394,56 @@ describe('ShipmentsService', () => {
       expect(await service.getHandoverCodes('acc-user-1', 'ship-1')).toEqual({ pickupCode: null, deliveryCode: null });
     });
   });
+
+  describe('resetHandover (support/admin)', () => {
+    const live = { id: 'ship-1', status: ShipmentStatus.IN_TRANSIT, driverId: 'dp-1', otpFailedAttempts: 5 };
+    let auditTx: any;
+
+    beforeEach(() => {
+      auditTx = { shipment: { update: vi.fn().mockResolvedValue({}) }, auditLog: { create: vi.fn().mockResolvedValue({}) } };
+      prisma.$transaction = vi.fn((cb: any) => cb(auditTx));
+      prisma.shipment.findUnique.mockResolvedValue(live);
+    });
+
+    it('404s on unknown shipments', async () => {
+      prisma.shipment.findUnique.mockResolvedValue(null);
+      await expect(service.resetHandover('adm', 'x', 'driver locked out, verified by phone')).rejects.toThrow(NotFoundException);
+    });
+
+    it.each([
+      ['unassigned', { ...live, driverId: null }],
+      ['delivered', { ...live, status: ShipmentStatus.DELIVERED }],
+      ['cancelled', { ...live, status: ShipmentStatus.CANCELLED }],
+      ['pending', { ...live, status: ShipmentStatus.PENDING }],
+    ])('refuses a %s shipment', async (_n, row) => {
+      prisma.shipment.findUnique.mockResolvedValue(row);
+      await expect(service.resetHandover('adm', 'ship-1', 'driver locked out, verified by phone')).rejects.toThrow(BadRequestException);
+      expect(auditTx.shipment.update).not.toHaveBeenCalled();
+    });
+
+    it('resets only the attempt counter by default, and audits who did it and why', async () => {
+      const res = await service.resetHandover('adm-1', 'ship-1', 'driver mistyped; identity confirmed by phone');
+      expect(auditTx.shipment.update).toHaveBeenCalledWith({ where: { id: 'ship-1' }, data: { otpFailedAttempts: 0 } });
+      expect(auditTx.auditLog.create.mock.calls[0][0].data).toEqual({
+        actorId: 'adm-1',
+        action: 'HANDOVER_RESET',
+        entityId: 'ship-1',
+        entityType: 'Shipment',
+        details: { reason: 'driver mistyped; identity confirmed by phone', regenerated: false, previousFailedAttempts: 5 },
+      });
+      expect(res).toEqual({ shipmentId: 'ship-1', attemptsReset: true, regenerated: false });
+    });
+
+    it('can issue brand-new codes, and never returns any code in the response', async () => {
+      const res = await service.resetHandover('adm-1', 'ship-1', 'customer reports the code was shared in a public chat', true);
+      const data = auditTx.shipment.update.mock.calls[0][0].data;
+      expect(data.otpPickup).toMatch(/^\d{6}$/);
+      expect(data.otpDelivery).toMatch(/^\d{6}$/);
+      expect(data.otpFailedAttempts).toBe(0);
+      expect(auditTx.auditLog.create.mock.calls[0][0].data.details.regenerated).toBe(true);
+      expect(JSON.stringify(res)).not.toContain(data.otpPickup);
+      expect(JSON.stringify(res)).not.toContain(data.otpDelivery);
+      expect(JSON.stringify(auditTx.auditLog.create.mock.calls[0][0])).not.toContain(data.otpDelivery);
+    });
+  });
 });

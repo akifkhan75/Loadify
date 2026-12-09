@@ -244,6 +244,35 @@ describe('HTTP integration (real pipeline, mocked Prisma)', () => {
       expect(JSON.stringify(offers.body)).not.toMatch(/123456|654321|otp/i);
     });
 
+    describe('handover reset (admin)', () => {
+      const reset = (role: string, id = 'adm1', body: unknown = { reason: 'driver locked out; identity verified by phone' }, extra: Record<string, unknown> = {}) =>
+        request(http).post(`/api/v1/shipments/${UUID.shipment}/handover/reset`).set('Authorization', `Bearer ${token(role, id, extra)}`).send(body as object);
+
+      it('is closed to customers and drivers', async () => {
+        await reset('USER', 'u1').expect(403);
+        await reset('DRIVER', 'drv1').expect(403);
+        await request(http).post(`/api/v1/shipments/${UUID.shipment}/handover/reset`).send({ reason: 'driver locked out; verified' }).expect(401);
+      });
+
+      it('requires an IP on the allowlist and a verified second factor', async () => {
+        process.env.ADMIN_IP_ALLOWLIST = '203.0.113.9';
+        await reset('ADMIN').expect(403);
+        delete process.env.ADMIN_IP_ALLOWLIST;
+        prisma.account.findUnique.mockResolvedValueOnce({ id: 'adm1', mfaEnabled: true });
+        await reset('ADMIN', 'adm1', undefined, { mfaVerified: false }).expect(403);
+      });
+
+      it('validates the body, then resets and audits without echoing any code', async () => {
+        prisma.account.findUnique.mockResolvedValue({ id: 'adm1', mfaEnabled: false });
+        await reset('ADMIN', 'adm1', { reason: 'short' }).expect(400);
+        prisma.shipment.findUnique.mockResolvedValueOnce({ id: UUID.shipment, status: 'IN_TRANSIT', driverId: 'dp1', otpFailedAttempts: 5 });
+        prisma.auditLog.create.mockClear();
+        const res = await reset('ADMIN', 'adm1', { reason: 'driver locked out; identity verified by phone', regenerate: true }).expect(201);
+        expect(res.body).toEqual({ shipmentId: UUID.shipment, attemptsReset: true, regenerated: true });
+        expect(prisma.auditLog.create.mock.calls.at(-1)![0].data).toMatchObject({ actorId: 'adm1', action: 'HANDOVER_RESET', entityId: UUID.shipment });
+      });
+    });
+
     it('rejects a malformed login body', async () => {
       await request(http).post('/api/v1/auth/login').send({}).expect(400);
     });

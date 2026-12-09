@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { PricingService } from '../pricing/pricing.service.js';
 import { ShipmentStatus } from '@prisma/client';
 import { LIVE_TRACKING_STATUSES } from '../tracking/tracking.service.js';
+import { issueHandoverCodes } from '../common/security/shipment-secrets.js';
 
 @Injectable()
 export class ShipmentsService {
@@ -145,6 +146,39 @@ export class ShipmentsService {
       pickupCode: active && !shipment.proofOfPickup ? shipment.otpPickup : null,
       deliveryCode: active && !shipment.proofOfDelivery ? shipment.otpDelivery : null,
     };
+  }
+
+  /**
+   * Support/admin unlock for a handover that hit the wrong-code cap. Resets the attempt counter and can
+   * issue fresh codes (also the way to give a legacy shipment its codes). Audited; never returns the codes.
+   */
+  async resetHandover(adminId: string, shipmentId: string, reason: string, regenerate = false) {
+    const shipment = await this.prisma.shipment.findUnique({
+      where: { id: shipmentId },
+      select: { id: true, status: true, driverId: true, otpFailedAttempts: true },
+    });
+    if (!shipment) throw new NotFoundException();
+    if (!shipment.driverId || !LIVE_TRACKING_STATUSES.includes(shipment.status)) {
+      throw new BadRequestException('Only assigned, in-progress shipments have handover codes');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.shipment.update({
+        where: { id: shipmentId },
+        data: regenerate ? issueHandoverCodes() : { otpFailedAttempts: 0 },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: adminId,
+          action: 'HANDOVER_RESET',
+          entityId: shipmentId,
+          entityType: 'Shipment',
+          details: { reason, regenerated: regenerate, previousFailedAttempts: shipment.otpFailedAttempts },
+        },
+      });
+    });
+
+    return { shipmentId, attemptsReset: true, regenerated: regenerate };
   }
 
   async saveLocation(userId: string, data: any) {

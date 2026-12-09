@@ -22,7 +22,7 @@ import { TrackingController } from './tracking/tracking.controller.js';
 import { VehiclesController } from './vehicles/vehicles.controller.js';
 import { VerificationsController } from './verifications/verifications.controller.js';
 
-import { CreateShipmentDto, SaveLocationDto } from './shipments/dto/shipment.dto.js';
+import { CreateShipmentDto, ResetHandoverDto, SaveLocationDto } from './shipments/dto/shipment.dto.js';
 import { CargoProfileDto } from './cargo/dto/cargo.dto.js';
 import { DriverCounterOfferDto } from './offers/dto/offer.dto.js';
 import { CreateVehicleDto, UploadVehicleDocumentDto } from './vehicles/dto/vehicle.dto.js';
@@ -192,6 +192,15 @@ describe('CreateShipmentDto', () => {
 });
 
 describe('small body DTOs', () => {
+  it('ResetHandoverDto requires a meaningful reason', async () => {
+    await ok(ResetHandoverDto, { reason: 'driver locked out; identity confirmed' });
+    await ok(ResetHandoverDto, { reason: 'customer reports the code leaked', regenerate: true });
+    await bad(ResetHandoverDto, {});
+    await bad(ResetHandoverDto, { reason: 'ok' });
+    await bad(ResetHandoverDto, { reason: 'x'.repeat(501) });
+    await bad(ResetHandoverDto, { reason: 'long enough reason', regenerate: 'yes' });
+  });
+
   it('SaveLocationDto', async () => {
     await ok(SaveLocationDto, { name: 'Home', lat: 1, lng: 2 });
     await bad(SaveLocationDto, { name: '', lat: 1, lng: 2 });
