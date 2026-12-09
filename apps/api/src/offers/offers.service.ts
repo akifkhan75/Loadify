@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { OfferStatus, ShipmentStatus, Role } from '@prisma/client';
+import { issueHandoverCodes, stripShipmentSecrets } from '../common/security/shipment-secrets.js';
 
 @Injectable()
 export class OffersService {
@@ -10,10 +11,12 @@ export class OffersService {
     const driver = await this.prisma.driverProfile.findUnique({ where: { accountId } });
     if (!driver) throw new ForbiddenException();
 
-    return this.prisma.offer.findMany({
+    const offers = await this.prisma.offer.findMany({
       where: { driverId: driver.id },
       include: { shipment: true, versions: { orderBy: { createdAt: 'desc' }, take: 1 } }
     });
+    // Drivers must never see the handover codes the customer gives them in person.
+    return offers.map((o) => ({ ...o, shipment: stripShipmentSecrets(o.shipment) }));
   }
 
   async driverCounterOffer(
@@ -84,6 +87,7 @@ export class OffersService {
         data: {
           status: ShipmentStatus.ACCEPTED,
           driverId: driver.id,
+          ...issueHandoverCodes(),
         },
       });
 
@@ -114,7 +118,7 @@ export class OffersService {
         data: { status: OfferStatus.REJECTED },
       });
 
-      return tx.shipment.findUniqueOrThrow({ where: { id: offer.shipmentId } });
+      return stripShipmentSecrets(await tx.shipment.findUniqueOrThrow({ where: { id: offer.shipmentId } }));
     });
   }
 
@@ -157,6 +161,7 @@ export class OffersService {
         data: {
           status: ShipmentStatus.ACCEPTED,
           driverId: offer.driverId,
+          ...issueHandoverCodes(),
         }
       });
 
@@ -188,9 +193,11 @@ export class OffersService {
         data: { status: OfferStatus.REJECTED },
       });
 
-      return tx.shipment.findUniqueOrThrow({
-        where: { id: offer.shipmentId }
-      });
+      return stripShipmentSecrets(
+        await tx.shipment.findUniqueOrThrow({
+          where: { id: offer.shipmentId }
+        }),
+      );
     });
   }
 }

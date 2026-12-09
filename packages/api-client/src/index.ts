@@ -18,6 +18,7 @@ import {
   ApiTrackingLocation,
   ApiOrganization,
   ApiDashboard,
+  ApiHandoverCodes,
 } from '@loadify/types';
 
 export class LoadifyApiClient {
@@ -157,6 +158,12 @@ export class LoadifyApiClient {
     cargo?: any;
   }): Promise<ApiShipment> {
     const res = await this.client.post<ApiShipment>('/v1/shipments', payload);
+    return res.data;
+  }
+
+  /** Owner-only: the pickup/delivery codes the customer gives to the driver in person. */
+  async getHandoverCodes(shipmentId: string): Promise<ApiHandoverCodes> {
+    const res = await this.client.get<ApiHandoverCodes>(`/v1/shipments/${shipmentId}/handover-codes`);
     return res.data;
   }
 

@@ -342,4 +342,56 @@ describe('ShipmentsService', () => {
       ).rejects.toThrow(BadRequestException);
     });
   });
+
+  describe('getHandoverCodes (owner only)', () => {
+    const shipment = (over: any = {}) => ({
+      id: 'ship-1',
+      userId: 'up-1',
+      status: ShipmentStatus.IN_TRANSIT,
+      otpPickup: '123456',
+      otpDelivery: '654321',
+      proofOfPickup: null,
+      proofOfDelivery: null,
+      ...over,
+    });
+
+    beforeEach(() => {
+      prisma.userProfile.findUnique.mockResolvedValue(mockUserProfile);
+    });
+
+    it('404s for unknown shipments', async () => {
+      prisma.shipment.findUnique.mockResolvedValue(null);
+      await expect(service.getHandoverCodes('acc-user-1', 'x')).rejects.toThrow(NotFoundException);
+    });
+
+    it('forbids everyone except the shipment owner (other customers, drivers, users without a profile)', async () => {
+      prisma.shipment.findUnique.mockResolvedValue(shipment({ userId: 'up-other' }));
+      await expect(service.getHandoverCodes('acc-user-1', 'ship-1')).rejects.toThrow(ForbiddenException);
+      prisma.userProfile.findUnique.mockResolvedValue(null);
+      prisma.shipment.findUnique.mockResolvedValue(shipment());
+      await expect(service.getHandoverCodes('acc-driver-1', 'ship-1')).rejects.toThrow(ForbiddenException);
+    });
+
+    it('returns both codes to the owner while the shipment is active', async () => {
+      prisma.shipment.findUnique.mockResolvedValue(shipment());
+      expect(await service.getHandoverCodes('acc-user-1', 'ship-1')).toEqual({ pickupCode: '123456', deliveryCode: '654321' });
+    });
+
+    it('withholds each code once its proof has been submitted', async () => {
+      prisma.shipment.findUnique.mockResolvedValue(shipment({ proofOfPickup: { id: 'pop' } }));
+      expect(await service.getHandoverCodes('acc-user-1', 'ship-1')).toEqual({ pickupCode: null, deliveryCode: '654321' });
+      prisma.shipment.findUnique.mockResolvedValue(shipment({ proofOfPickup: { id: 'pop' }, proofOfDelivery: { id: 'pod' } }));
+      expect(await service.getHandoverCodes('acc-user-1', 'ship-1')).toEqual({ pickupCode: null, deliveryCode: null });
+    });
+
+    it.each([ShipmentStatus.PENDING, ShipmentStatus.DELIVERED, ShipmentStatus.CANCELLED, ShipmentStatus.FAILED])('returns no codes when the shipment is %s', async (status) => {
+      prisma.shipment.findUnique.mockResolvedValue(shipment({ status }));
+      expect(await service.getHandoverCodes('acc-user-1', 'ship-1')).toEqual({ pickupCode: null, deliveryCode: null });
+    });
+
+    it('returns nulls for shipments assigned before codes were issued', async () => {
+      prisma.shipment.findUnique.mockResolvedValue(shipment({ otpPickup: null, otpDelivery: null }));
+      expect(await service.getHandoverCodes('acc-user-1', 'ship-1')).toEqual({ pickupCode: null, deliveryCode: null });
+    });
+  });
 });

@@ -212,6 +212,12 @@ export interface ApiOrganization {
     role: 'OWNER' | 'ADMIN' | 'DISPATCHER' | 'MEMBER';
 }
 
+export interface ApiHandoverCodes {
+    /** Null once the pickup proof is submitted, outside the active window, or for legacy shipments. */
+    pickupCode: string | null;
+    deliveryCode: string | null;
+}
+
 export interface ApiDashboardShipment {
     id: string;
     status: string;

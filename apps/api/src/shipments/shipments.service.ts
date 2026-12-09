@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, ForbiddenException, NotFoundException 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PricingService } from '../pricing/pricing.service.js';
 import { ShipmentStatus } from '@prisma/client';
+import { LIVE_TRACKING_STATUSES } from '../tracking/tracking.service.js';
 
 @Injectable()
 export class ShipmentsService {
@@ -124,6 +125,26 @@ export class ShipmentsService {
     }
 
     return updatedShipment;
+  }
+
+  /**
+   * The pickup/delivery handover codes, for the shipment's owner only. Each code is withheld once its
+   * proof has been submitted, and both are withheld outside the active window.
+   */
+  async getHandoverCodes(userId: string, shipmentId: string) {
+    const userProfile = await this.prisma.userProfile.findUnique({ where: { accountId: userId } });
+    const shipment = await this.prisma.shipment.findUnique({
+      where: { id: shipmentId },
+      include: { proofOfPickup: { select: { id: true } }, proofOfDelivery: { select: { id: true } } },
+    });
+    if (!shipment) throw new NotFoundException();
+    if (!userProfile || shipment.userId !== userProfile.id) throw new ForbiddenException();
+
+    const active = LIVE_TRACKING_STATUSES.includes(shipment.status);
+    return {
+      pickupCode: active && !shipment.proofOfPickup ? shipment.otpPickup : null,
+      deliveryCode: active && !shipment.proofOfDelivery ? shipment.otpDelivery : null,
+    };
   }
 
   async saveLocation(userId: string, data: any) {

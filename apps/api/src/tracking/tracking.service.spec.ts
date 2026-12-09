@@ -14,8 +14,9 @@ describe('TrackingService', () => {
     id: 'ship-1',
     driverId: 'dp-1',
     status: 'IN_TRANSIT',
-    otpPickup: '1234',
-    otpDelivery: '5678',
+    otpPickup: '123456',
+    otpDelivery: '567890',
+    otpFailedAttempts: 0,
     user: mockUserProfile,
     driver: mockDriverProfile,
   };
@@ -23,7 +24,7 @@ describe('TrackingService', () => {
   beforeEach(async () => {
     prisma = {
       driverProfile: { findUnique: vi.fn() },
-      shipment: { findUnique: vi.fn() },
+      shipment: { findUnique: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       locationEvent: {
         create: vi.fn(),
         findFirst: vi.fn(),
@@ -210,15 +211,15 @@ describe('TrackingService', () => {
     it.each(unsafe)('rejects unsafe pickup photo %s without writing', async (u) => {
       prisma.shipment.findUnique.mockResolvedValue(mockShipment);
       prisma.proofOfPickup.findUnique.mockResolvedValue(null);
-      await expect(service.submitProofOfPickup('acc-driver-1', 'ship-1', { otpProvided: '1234', photos: [u] })).rejects.toThrow(BadRequestException);
+      await expect(service.submitProofOfPickup('acc-driver-1', 'ship-1', { otpProvided: '123456', photos: [u] })).rejects.toThrow(BadRequestException);
       expect(prisma.proofOfPickup.create).not.toHaveBeenCalled();
     });
 
     it.each(unsafe)('rejects unsafe delivery photo/signature %s without writing', async (u) => {
       prisma.shipment.findUnique.mockResolvedValue(mockShipment);
       prisma.proofOfDelivery.findUnique.mockResolvedValue(null);
-      await expect(service.submitProofOfDelivery('acc-driver-1', 'ship-1', { otpProvided: '5678', photos: [u] })).rejects.toThrow(BadRequestException);
-      await expect(service.submitProofOfDelivery('acc-driver-1', 'ship-1', { otpProvided: '5678', signatureUrl: u })).rejects.toThrow(BadRequestException);
+      await expect(service.submitProofOfDelivery('acc-driver-1', 'ship-1', { otpProvided: '567890', photos: [u] })).rejects.toThrow(BadRequestException);
+      await expect(service.submitProofOfDelivery('acc-driver-1', 'ship-1', { otpProvided: '567890', signatureUrl: u })).rejects.toThrow(BadRequestException);
       expect(prisma.proofOfDelivery.create).not.toHaveBeenCalled();
     });
 
@@ -227,7 +228,7 @@ describe('TrackingService', () => {
       prisma.proofOfDelivery.findUnique.mockResolvedValue(null);
       prisma.proofOfDelivery.create.mockResolvedValue({});
       await service.submitProofOfDelivery('acc-driver-1', 'ship-1', {
-        otpProvided: '5678',
+        otpProvided: '567890',
         photos: [' https://cdn.example.com/a.jpg ', '/uploads/b.jpg'],
         signatureUrl: '/uploads/sig.png',
       });
@@ -252,7 +253,7 @@ describe('TrackingService', () => {
       prisma.proofOfPickup.create.mockResolvedValue({ id: 'pop-1' });
 
       const result = await service.submitProofOfPickup('acc-driver-1', 'ship-1', {
-        otpProvided: '1234',
+        otpProvided: '123456',
         photos: ['https://example.com/photo.jpg'],
         notes: 'All good',
       });
@@ -263,7 +264,7 @@ describe('TrackingService', () => {
           data: expect.objectContaining({
             shipmentId: 'ship-1',
             otpUsed: true,
-            otpProvided: '1234',
+            otpProvided: '123456',
           }),
         }),
       );
@@ -274,7 +275,7 @@ describe('TrackingService', () => {
       prisma.proofOfPickup.findUnique.mockResolvedValue(null);
 
       await expect(
-        service.submitProofOfPickup('acc-driver-1', 'ship-1', { otpProvided: '0000' }),
+        service.submitProofOfPickup('acc-driver-1', 'ship-1', { otpProvided: '000000' }),
       ).rejects.toThrow(BadRequestException);
     });
 
@@ -294,7 +295,7 @@ describe('TrackingService', () => {
       prisma.proofOfPickup.findUnique.mockResolvedValue({ id: 'pop-existing' });
 
       await expect(
-        service.submitProofOfPickup('acc-driver-1', 'ship-1', { otpProvided: '1234' }),
+        service.submitProofOfPickup('acc-driver-1', 'ship-1', { otpProvided: '123456' }),
       ).rejects.toThrow(BadRequestException);
     });
 
@@ -302,7 +303,7 @@ describe('TrackingService', () => {
       prisma.shipment.findUnique.mockResolvedValue(mockShipment);
 
       await expect(
-        service.submitProofOfPickup('acc-other-driver', 'ship-1', { otpProvided: '1234' }),
+        service.submitProofOfPickup('acc-other-driver', 'ship-1', { otpProvided: '123456' }),
       ).rejects.toThrow(ForbiddenException);
     });
   });
@@ -316,7 +317,7 @@ describe('TrackingService', () => {
       prisma.proofOfDelivery.create.mockResolvedValue({ id: 'pod-1' });
 
       const result = await service.submitProofOfDelivery('acc-driver-1', 'ship-1', {
-        otpProvided: '5678',
+        otpProvided: '567890',
         photos: ['https://example.com/delivery.jpg'],
         signatureUrl: 'https://example.com/sig.png',
       });
@@ -326,7 +327,7 @@ describe('TrackingService', () => {
         expect.objectContaining({
           data: expect.objectContaining({
             otpUsed: true,
-            otpProvided: '5678',
+            otpProvided: '567890',
             signatureUrl: 'https://example.com/sig.png',
           }),
         }),
@@ -338,7 +339,7 @@ describe('TrackingService', () => {
       prisma.proofOfDelivery.findUnique.mockResolvedValue(null);
 
       await expect(
-        service.submitProofOfDelivery('acc-driver-1', 'ship-1', { otpProvided: '0000' }),
+        service.submitProofOfDelivery('acc-driver-1', 'ship-1', { otpProvided: '000000' }),
       ).rejects.toThrow(BadRequestException);
     });
 
@@ -347,7 +348,7 @@ describe('TrackingService', () => {
       prisma.proofOfDelivery.findUnique.mockResolvedValue({ id: 'pod-existing' });
 
       await expect(
-        service.submitProofOfDelivery('acc-driver-1', 'ship-1', { otpProvided: '5678' }),
+        service.submitProofOfDelivery('acc-driver-1', 'ship-1', { otpProvided: '567890' }),
       ).rejects.toThrow(BadRequestException);
     });
 
@@ -355,8 +356,69 @@ describe('TrackingService', () => {
       prisma.shipment.findUnique.mockResolvedValue(mockShipment);
 
       await expect(
-        service.submitProofOfDelivery('acc-other-driver', 'ship-1', { otpProvided: '5678' }),
+        service.submitProofOfDelivery('acc-other-driver', 'ship-1', { otpProvided: '567890' }),
       ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('handover code verification', () => {
+    beforeEach(() => {
+      prisma.shipment.findUnique.mockResolvedValue(mockShipment);
+      prisma.proofOfPickup.findUnique.mockResolvedValue(null);
+      prisma.proofOfPickup.create.mockResolvedValue({ id: 'pop' });
+      prisma.proofOfDelivery.findUnique.mockResolvedValue(null);
+      prisma.proofOfDelivery.create.mockResolvedValue({ id: 'pod' });
+    });
+
+    it('claims an attempt before comparing, only while attempts remain, then resets on success', async () => {
+      await service.submitProofOfPickup('acc-driver-1', 'ship-1', { otpProvided: '123456' });
+      const [claim, reset] = prisma.shipment.updateMany.mock.calls.map((c: any) => c[0]);
+      expect(claim).toEqual({ where: { id: 'ship-1', otpFailedAttempts: { lt: 5 } }, data: { otpFailedAttempts: { increment: 1 } } });
+      expect(reset).toEqual({ where: { id: 'ship-1' }, data: { otpFailedAttempts: 0 } });
+    });
+
+    it('rejects a wrong code and keeps the consumed attempt (no reset)', async () => {
+      await expect(service.submitProofOfDelivery('acc-driver-1', 'ship-1', { otpProvided: '000000' })).rejects.toThrow('Invalid OTP');
+      expect(prisma.shipment.updateMany).toHaveBeenCalledTimes(1);
+      expect(prisma.proofOfDelivery.create).not.toHaveBeenCalled();
+    });
+
+    it.each([undefined, '', '12345', '1234567', ' 123456', '123456 ', 123456 as any])('rejects a missing, malformed or wrong-length code (%j)', async (code) => {
+      await expect(service.submitProofOfPickup('acc-driver-1', 'ship-1', { otpProvided: code })).rejects.toThrow('Invalid OTP');
+      expect(prisma.proofOfPickup.create).not.toHaveBeenCalled();
+    });
+
+    it('does not accept the delivery code for pickup, or the pickup code for delivery', async () => {
+      await expect(service.submitProofOfPickup('acc-driver-1', 'ship-1', { otpProvided: '567890' })).rejects.toThrow('Invalid OTP');
+      await expect(service.submitProofOfDelivery('acc-driver-1', 'ship-1', { otpProvided: '123456' })).rejects.toThrow('Invalid OTP');
+    });
+
+    it('locks the handover once the attempt cap is reached, even for the correct code', async () => {
+      prisma.shipment.updateMany.mockResolvedValueOnce({ count: 0 });
+      await expect(service.submitProofOfDelivery('acc-driver-1', 'ship-1', { otpProvided: '567890' })).rejects.toThrow(ForbiddenException);
+      expect(prisma.proofOfDelivery.create).not.toHaveBeenCalled();
+    });
+
+    it('lets parallel guesses consume attempts atomically (only the winners of the claim are compared)', async () => {
+      let remaining = 5;
+      prisma.shipment.updateMany.mockImplementation(async (a: any) => {
+        if (a.data.otpFailedAttempts?.increment) {
+          if (remaining > 0) { remaining--; return { count: 1 }; }
+          return { count: 0 };
+        }
+        return { count: 1 };
+      });
+      const guesses = Array.from({ length: 20 }, (_, i) => service.submitProofOfDelivery('acc-driver-1', 'ship-1', { otpProvided: String(i).padStart(6, '1') }).then(() => 'ok', (e) => e.constructor.name));
+      const outcomes = await Promise.all(guesses);
+      expect(outcomes.filter((o) => o === 'BadRequestException')).toHaveLength(5);
+      expect(outcomes.filter((o) => o === 'ForbiddenException')).toHaveLength(15);
+    });
+
+    it('requires no code for shipments assigned before codes were issued, and records that none was used', async () => {
+      prisma.shipment.findUnique.mockResolvedValue({ ...mockShipment, otpPickup: null, otpDelivery: null });
+      await service.submitProofOfPickup('acc-driver-1', 'ship-1', {});
+      expect(prisma.shipment.updateMany).not.toHaveBeenCalled();
+      expect(prisma.proofOfPickup.create.mock.calls[0][0].data.otpUsed).toBe(false);
     });
   });
 });

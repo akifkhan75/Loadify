@@ -85,6 +85,19 @@ describe('OffersService', () => {
       );
     });
 
+    it('strips handover codes from the shipments embedded in a driver\'s offers', async () => {
+      prisma.driverProfile.findUnique.mockResolvedValue(mockDriver);
+      prisma.offer.findMany.mockResolvedValue([
+        { ...mockOffer, shipment: { ...mockOffer.shipment, otpPickup: '123456', otpDelivery: '654321', otpFailedAttempts: 2 } },
+      ]);
+      const [offer]: any[] = await service.getDriverOffers('acc-driver-1');
+      expect(offer.shipment.id).toBe('ship-1');
+      expect(offer.shipment).not.toHaveProperty('otpPickup');
+      expect(offer.shipment).not.toHaveProperty('otpDelivery');
+      expect(offer.shipment).not.toHaveProperty('otpFailedAttempts');
+      expect(JSON.stringify(offer)).not.toMatch(/123456|654321/);
+    });
+
     it('should throw ForbiddenException for non-driver accounts', async () => {
       prisma.driverProfile.findUnique.mockResolvedValue(null);
 
@@ -178,8 +191,21 @@ describe('OffersService', () => {
       expect(result.status).toBe(ShipmentStatus.ACCEPTED);
       expect(txMock.shipment.updateMany).toHaveBeenCalledWith({
         where: { id: 'ship-1', status: ShipmentStatus.PENDING, driverId: null },
-        data: { status: ShipmentStatus.ACCEPTED, driverId: 'dp-1' },
+        data: { status: ShipmentStatus.ACCEPTED, driverId: 'dp-1', otpPickup: expect.stringMatching(/^\d{6}$/), otpDelivery: expect.stringMatching(/^\d{6}$/), otpFailedAttempts: 0 },
       });
+    });
+
+    it('never returns the handover codes to the accepting driver', async () => {
+      prisma.driverProfile.findUnique.mockResolvedValue(mockDriver);
+      prisma.offer.findUnique.mockResolvedValue(mockOffer);
+      txMock.shipment.updateMany.mockResolvedValue({ count: 1 });
+      txMock.offer.update.mockResolvedValue({});
+      txMock.offerVersion.update.mockResolvedValue({});
+      txMock.shipment.findUniqueOrThrow.mockResolvedValue({ id: 'ship-1', status: ShipmentStatus.ACCEPTED, otpPickup: '111111', otpDelivery: '222222', otpFailedAttempts: 0 });
+      const result: any = await service.driverAcceptOffer('acc-driver-1', 'offer-1');
+      expect(result.otpPickup).toBeUndefined();
+      expect(result.otpDelivery).toBeUndefined();
+      expect(JSON.stringify(result)).not.toMatch(/111111|222222/);
     });
 
     it('should reject acceptance from non-owner driver', async () => {
@@ -257,6 +283,9 @@ describe('OffersService', () => {
         data: {
           status: ShipmentStatus.ACCEPTED,
           driverId: 'dp-1',
+          otpPickup: expect.stringMatching(/^\d{6}$/),
+          otpDelivery: expect.stringMatching(/^\d{6}$/),
+          otpFailedAttempts: 0,
         },
       });
     });

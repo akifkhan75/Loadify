@@ -25,6 +25,11 @@ export class ShipmentsController {
     return this.shipmentsService.confirmShipment(user.id, id);
   }
 
+  @Get(':id/handover-codes')
+  async getHandoverCodes(@CurrentUser() user: any, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.shipmentsService.getHandoverCodes(user.id, id);
+  }
+
   @Post('locations')
   async saveLocation(@CurrentUser() user: any, @Body() body: SaveLocationDto) {
     return this.shipmentsService.saveLocation(user.id, body);

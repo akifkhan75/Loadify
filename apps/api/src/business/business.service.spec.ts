@@ -96,6 +96,7 @@ describe('BusinessService', () => {
   it('returns shipments created by org members only', async () => {
     prisma.organizationMembership.findMany.mockResolvedValue([{ accountId: 'a1' }, { accountId: 'a2' }]);
     prisma.userProfile.findMany.mockResolvedValue([{ id: 'p1' }, { id: 'p2' }]);
+    prisma.shipment.findMany.mockResolvedValue([]);
     await service.getOrgShipments('o1', 'a1');
     expect(prisma.userProfile.findMany).toHaveBeenCalledWith({ where: { accountId: { in: ['a1', 'a2'] } } });
     expect(prisma.shipment.findMany).toHaveBeenCalledWith({ where: { userId: { in: ['p1', 'p2'] } }, orderBy: { createdAt: 'desc' } });
@@ -229,5 +230,13 @@ describe('BusinessService', () => {
       expect(res.nextScheduledPickup).toBeNull();
       expect(res.spendThisMonth).toEqual([]);
     });
+  });
+
+  it('getOrgShipments never returns handover codes to organization members', async () => {
+    prisma.organizationMembership.findMany.mockResolvedValue([{ accountId: 'a1' }]);
+    prisma.userProfile.findMany.mockResolvedValue([{ id: 'p1' }]);
+    prisma.shipment.findMany.mockResolvedValue([{ id: 's1', status: 'ACCEPTED', otpPickup: '123456', otpDelivery: '654321', otpFailedAttempts: 1 }]);
+    const rows: any[] = await service.getOrgShipments('o1', 'a1');
+    expect(rows).toEqual([{ id: 's1', status: 'ACCEPTED' }]);
   });
 });

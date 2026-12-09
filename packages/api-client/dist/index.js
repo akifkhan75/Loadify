@@ -108,6 +108,11 @@ export class LoadifyApiClient {
         const res = await this.client.post('/v1/shipments', payload);
         return res.data;
     }
+    /** Owner-only: the pickup/delivery codes the customer gives to the driver in person. */
+    async getHandoverCodes(shipmentId) {
+        const res = await this.client.get(`/v1/shipments/${shipmentId}/handover-codes`);
+        return res.data;
+    }
     async requestQuote(shipmentId) {
         const res = await this.client.post(`/v1/shipments/${shipmentId}/quote`);
         return res.data;

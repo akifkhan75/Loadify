@@ -222,6 +222,28 @@ describe('HTTP integration (real pipeline, mocked Prisma)', () => {
       await request(http).get('/api/v1/business/not-a-uuid/dashboard').set('Authorization', `Bearer ${token()}`).expect(400);
     });
 
+    it('handover codes: only the owning customer can read them; drivers never see them in responses', async () => {
+      const ship = UUID.shipment;
+      // a driver (no user profile) is refused
+      prisma.userProfile.findUnique.mockResolvedValueOnce(null);
+      prisma.shipment.findUnique.mockResolvedValueOnce({ id: ship, userId: 'up1', status: 'IN_TRANSIT', otpPickup: '123456', otpDelivery: '654321', proofOfPickup: null, proofOfDelivery: null });
+      await request(http).get(`/api/v1/shipments/${ship}/handover-codes`).set('Authorization', `Bearer ${token('DRIVER', 'drv1')}`).expect(403);
+      await request(http).get(`/api/v1/shipments/${ship}/handover-codes`).expect(401);
+      await request(http).get('/api/v1/shipments/not-a-uuid/handover-codes').set('Authorization', `Bearer ${token()}`).expect(400);
+
+      // the owner gets both codes
+      prisma.userProfile.findUnique.mockResolvedValueOnce({ id: 'up1' });
+      prisma.shipment.findUnique.mockResolvedValueOnce({ id: ship, userId: 'up1', status: 'IN_TRANSIT', otpPickup: '123456', otpDelivery: '654321', proofOfPickup: null, proofOfDelivery: null });
+      const ok = await request(http).get(`/api/v1/shipments/${ship}/handover-codes`).set('Authorization', `Bearer ${token()}`).expect(200);
+      expect(ok.body).toEqual({ pickupCode: '123456', deliveryCode: '654321' });
+
+      // a driver's offers never carry the codes of the shipments they were assigned
+      prisma.driverProfile.findUnique.mockResolvedValueOnce({ id: 'dp1', accountId: 'drv1' });
+      prisma.offer.findMany.mockResolvedValueOnce([{ id: 'o1', shipment: { id: ship, status: 'ACCEPTED', otpPickup: '123456', otpDelivery: '654321', otpFailedAttempts: 0 }, versions: [] }]);
+      const offers = await request(http).get('/api/v1/offers/driver').set('Authorization', `Bearer ${token('DRIVER', 'drv1')}`).expect(200);
+      expect(JSON.stringify(offers.body)).not.toMatch(/123456|654321|otp/i);
+    });
+
     it('rejects a malformed login body', async () => {
       await request(http).post('/api/v1/auth/login').send({}).expect(400);
     });

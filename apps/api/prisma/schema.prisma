@@ -194,6 +194,7 @@ model Shipment {
 
   otpPickup    String?
   otpDelivery  String?
+  otpFailedAttempts Int @default(0)
 
   payment      Payment?
   importRow    ShipmentImportRow?

@@ -79,6 +79,20 @@ describe('BookingsService', () => {
       );
     });
 
+    it('never returns handover codes from a transition (drivers perform most transitions)', async () => {
+      prisma.shipment.findUnique.mockResolvedValue(baseShipment);
+      txMock.shipment.findUniqueOrThrow.mockResolvedValue({ ...baseShipment, status: ShipmentStatus.DISPATCHED, otpPickup: '123456', otpDelivery: '654321', otpFailedAttempts: 1 });
+      txMock.shipmentEvent.create.mockResolvedValue({});
+      txMock.outboxEvent.create.mockResolvedValue({});
+
+      const result: any = await service.transition('ship-1', 'acc-driver-1', Role.DRIVER, ShipmentStatus.DISPATCHED);
+
+      expect(result.status).toBe(ShipmentStatus.DISPATCHED);
+      expect(result).not.toHaveProperty('otpPickup');
+      expect(result).not.toHaveProperty('otpDelivery');
+      expect(JSON.stringify(result)).not.toMatch(/123456|654321/);
+    });
+
     it('should allow DISPATCHED → ARRIVED', async () => {
       const dispatched = { ...baseShipment, status: ShipmentStatus.DISPATCHED };
       prisma.shipment.findUnique.mockResolvedValue(dispatched);

@@ -1,4 +1,4 @@
-import { BookingSchedule, AvailableDriver, RideInfoFromAI, Language, ChatMessage, ServiceLevel, RideRequest, AuthResponse, AuthUser, ApiShipment, ApiQuote, ApiOffer, ApiTrackingLocation, ApiOrganization, ApiDashboard } from '@loadify/types';
+import { BookingSchedule, AvailableDriver, RideInfoFromAI, Language, ChatMessage, ServiceLevel, RideRequest, AuthResponse, AuthUser, ApiShipment, ApiQuote, ApiOffer, ApiTrackingLocation, ApiOrganization, ApiDashboard, ApiHandoverCodes } from '@loadify/types';
 export declare class LoadifyApiClient {
     private client;
     private token;
@@ -42,6 +42,8 @@ export declare class LoadifyApiClient {
         vehicleTypeId?: string;
         cargo?: any;
     }): Promise<ApiShipment>;
+    /** Owner-only: the pickup/delivery codes the customer gives to the driver in person. */
+    getHandoverCodes(shipmentId: string): Promise<ApiHandoverCodes>;
     requestQuote(shipmentId: string): Promise<ApiQuote>;
     confirmShipment(shipmentId: string): Promise<ApiShipment>;
     saveLocation(payload: {

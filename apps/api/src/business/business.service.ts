@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, ForbiddenException } from '@nestjs/com
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ImportStatus, PaymentStatus, ShipmentStatus } from '@prisma/client';
 import { LIVE_TRACKING_STATUSES } from '../tracking/tracking.service.js';
+import { stripShipmentSecrets } from '../common/security/shipment-secrets.js';
 
 const FINISHED_STATUSES: ShipmentStatus[] = [ShipmentStatus.DELIVERED, ShipmentStatus.CANCELLED, ShipmentStatus.FAILED];
 const SPEND_STATUSES: PaymentStatus[] = [
@@ -238,9 +239,11 @@ export class BusinessService {
     const userProfiles = await this.prisma.userProfile.findMany({ where: { accountId: { in: memberAccountIds } } });
     const userProfileIds = userProfiles.map(p => p.id);
 
-    return this.prisma.shipment.findMany({
+    const shipments = await this.prisma.shipment.findMany({
       where: { userId: { in: userProfileIds } },
       orderBy: { createdAt: 'desc' }
     });
+    // Handover codes belong to the shipment owner only, not to every organization member.
+    return shipments.map((s) => stripShipmentSecrets(s));
   }
 }

@@ -1,9 +1,18 @@
 import { Injectable, ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { assertStoredFileUrl } from '../common/security/url-safety.js';
+import { timingSafeEqual } from 'node:crypto';
 
 /** Statuses during which live location may be captured and shown. */
 export const LIVE_TRACKING_STATUSES: readonly string[] = ['ACCEPTED', 'DISPATCHED', 'ARRIVED', 'LOADING', 'IN_TRANSIT'];
+
+/** Incorrect handover-code guesses allowed per shipment before support must intervene. */
+export const MAX_HANDOVER_ATTEMPTS = 5;
+
+const codesMatch = (expected: string, provided: unknown): boolean => {
+  if (typeof provided !== 'string' || provided.length !== expected.length) return false;
+  return timingSafeEqual(Buffer.from(expected), Buffer.from(provided));
+};
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
@@ -60,6 +69,28 @@ export class TrackingService {
     });
   }
 
+  /**
+   * Checks a handover code. Each guess atomically claims one of the shipment's limited attempts before
+   * it is compared, so parallel guesses cannot exceed the cap; a correct code resets the counter.
+   * Returns whether a code was required (shipments assigned before codes existed have none).
+   */
+  private async checkHandoverCode(shipmentId: string, expected: string | null, provided?: string): Promise<boolean> {
+    if (!expected) return false;
+
+    const claimed = await this.prisma.shipment.updateMany({
+      where: { id: shipmentId, otpFailedAttempts: { lt: MAX_HANDOVER_ATTEMPTS } },
+      data: { otpFailedAttempts: { increment: 1 } },
+    });
+    if (claimed.count === 0) {
+      throw new ForbiddenException('Too many incorrect codes. Contact support to continue this handover.');
+    }
+    if (!codesMatch(expected, provided)) {
+      throw new BadRequestException('Invalid OTP');
+    }
+    await this.prisma.shipment.updateMany({ where: { id: shipmentId }, data: { otpFailedAttempts: 0 } });
+    return true;
+  }
+
   async submitProofOfPickup(driverAccountId: string, shipmentId: string, data: { otpProvided?: string; photos?: string[]; notes?: string }) {
     const shipment = await this.prisma.shipment.findUnique({ where: { id: shipmentId }, include: { driver: true } });
     if (!shipment || shipment.driver?.accountId !== driverAccountId) throw new ForbiddenException();
@@ -68,10 +99,7 @@ export class TrackingService {
     const existing = await this.prisma.proofOfPickup.findUnique({ where: { shipmentId } });
     if (existing) throw new BadRequestException('Proof of pickup already submitted');
 
-    const otpUsed = !!shipment.otpPickup;
-    if (otpUsed && shipment.otpPickup !== data.otpProvided) {
-      throw new BadRequestException('Invalid OTP');
-    }
+    const otpUsed = await this.checkHandoverCode(shipmentId, shipment.otpPickup, data.otpProvided);
 
     return this.prisma.proofOfPickup.create({
       data: {
@@ -93,10 +121,7 @@ export class TrackingService {
     const existing = await this.prisma.proofOfDelivery.findUnique({ where: { shipmentId } });
     if (existing) throw new BadRequestException('Proof of delivery already submitted');
 
-    const otpUsed = !!shipment.otpDelivery;
-    if (otpUsed && shipment.otpDelivery !== data.otpProvided) {
-      throw new BadRequestException('Invalid OTP');
-    }
+    const otpUsed = await this.checkHandoverCode(shipmentId, shipment.otpDelivery, data.otpProvided);
 
     return this.prisma.proofOfDelivery.create({
       data: {

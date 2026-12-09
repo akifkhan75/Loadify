@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ShipmentStatus, Role } from '@prisma/client';
+import { stripShipmentSecrets } from '../common/security/shipment-secrets.js';
 
 /** Which roles may trigger each transition. */
 type TransitionRule = { to: ShipmentStatus; allowedRoles: Role[] };
@@ -128,7 +129,7 @@ export class BookingsService {
         });
       }
 
-      return tx.shipment.findUniqueOrThrow({ where: { id: bookingId } });
+      return stripShipmentSecrets(await tx.shipment.findUniqueOrThrow({ where: { id: bookingId } }));
     });
   }
 

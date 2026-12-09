@@ -149,7 +149,7 @@ describe('thin controllers pass the authenticated identity, never a client-suppl
   });
 
   it('shipments', async () => {
-    const s = mock('createShipment', 'requestQuote', 'confirmShipment', 'saveLocation');
+    const s = mock('createShipment', 'requestQuote', 'confirmShipment', 'saveLocation', 'getHandoverCodes');
     const c = new ShipmentsController(s);
     await c.createShipment(user, { a: 1 } as any);
     expect(s.createShipment).toHaveBeenCalledWith('u1', { a: 1, pickupTime: undefined });
@@ -161,6 +161,8 @@ describe('thin controllers pass the authenticated identity, never a client-suppl
     expect(s.requestQuote).toHaveBeenCalledWith('u1', 's1');
     await c.confirmShipment(user, 's1');
     expect(s.confirmShipment).toHaveBeenCalledWith('u1', 's1');
+    await c.getHandoverCodes(user, 's1');
+    expect(s.getHandoverCodes).toHaveBeenCalledWith('u1', 's1');
     await c.saveLocation(user, { lat: 1 } as any);
     expect(s.saveLocation).toHaveBeenCalledWith('u1', { lat: 1 });
   });
