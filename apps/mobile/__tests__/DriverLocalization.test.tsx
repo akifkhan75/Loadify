@@ -67,7 +67,7 @@ describe('Driver Urdu / Bilingual Localization (UX-05)', () => {
       expect((ur as any).in_transit).toBe('منزل کی طرف روانہ');
       expect((ur as any).delivered_pending_cash).toBe('سامان پہنچا دیا گیا — کیش وصولی باقی ہے');
       expect((ur as any).enter_delivery_otp).toBe('ڈلیوری او ٹی پی درج کریں');
-      expect((ur as any).ask_customer_otp).toBe('کسٹمر سے 4 ہندسوں کا تصدیقی کوڈ حاصل کریں۔');
+      expect((ur as any).ask_customer_otp).toBe('کسٹمر سے 6 ہندسوں کا تصدیقی کوڈ حاصل کریں۔');
       expect((ur as any).cash_collected).toBe('کیش وصول ہو گیا');
       expect((ur as any).completed_deliveries).toBe('مکمل شدہ ڈلیوریز');
       expect((ur as any).counter_offer).toBe('جوابی پیشکش');

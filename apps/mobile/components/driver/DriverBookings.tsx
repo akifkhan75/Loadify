@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppDispatch } from '../../store/hooks.ts';
 import { completeDeliveryWithOtpThunk, confirmCashCollectedThunk } from '../../store/slices/driverSlice.ts';
 import DriverLanguageToggle from '../common/DriverLanguageToggle.tsx';
+import { HANDOVER_CODE_LENGTH, isValidHandoverCode, sanitizeHandoverCode } from '../../services/handover.ts';
 
 type BookingTab = 'upcoming' | 'current' | 'past';
 type TripStep = 'EN_ROUTE_PICKUP' | 'ARRIVED_AT_PICKUP' | 'IN_TRANSIT' | 'ARRIVED_AT_DELIVERY' | 'DELIVERED';
@@ -47,15 +48,30 @@ const DriverBookings: React.FC = () => {
         }
     };
 
-    const handleVerifyOtp = () => {
-        if (!otpCode || otpCode.trim().length < 4) {
+    const [isVerifying, setIsVerifying] = useState(false);
+
+    const handleVerifyOtp = async () => {
+        const code = sanitizeHandoverCode(otpCode);
+        if (!isValidHandoverCode(code)) {
             Alert.alert(t('invalid_otp_title'), t('invalid_otp_desc'));
             return;
         }
-        dispatch(completeDeliveryWithOtpThunk({ shipmentId: 'active-job-1', otpCode: otpCode.trim() }));
-        setOtpModalOpen(false);
-        setTripStep('DELIVERED');
-        Alert.alert(t('delivery_verified_title'), t('delivery_verified_desc'));
+        if (isVerifying) return;
+        setIsVerifying(true);
+        try {
+            const result = await dispatch(completeDeliveryWithOtpThunk({ shipmentId: 'active-job-1', otpCode: code }));
+            // Only mark the trip delivered when the server accepted the code.
+            if (completeDeliveryWithOtpThunk.fulfilled.match(result)) {
+                setOtpModalOpen(false);
+                setOtpCode('');
+                setTripStep('DELIVERED');
+                Alert.alert(t('delivery_verified_title'), t('delivery_verified_desc'));
+            } else {
+                Alert.alert(t('delivery_not_verified_title'), String(result.payload ?? t('invalid_otp_desc')));
+            }
+        } finally {
+            setIsVerifying(false);
+        }
     };
 
     const handleCollectCash = () => {
@@ -163,10 +179,10 @@ const DriverBookings: React.FC = () => {
                         </Text>
                         <OtpInput
                             value={otpCode}
-                            onChangeText={setOtpCode}
-                            keyboardType="numeric"
-                            maxLength={4}
-                            placeholder="4-digit OTP"
+                            onChangeText={(v: string) => setOtpCode(sanitizeHandoverCode(v))}
+                            keyboardType="number-pad"
+                            maxLength={HANDOVER_CODE_LENGTH}
+                            placeholder={t('six_digit_code_placeholder')}
                         />
                         <ModalActions>
                             <ModalButton onPress={() => setOtpModalOpen(false)}>

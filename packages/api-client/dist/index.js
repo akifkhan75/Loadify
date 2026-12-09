@@ -322,13 +322,11 @@ export class LoadifyApiClient {
         ];
     }
     async confirmBooking(offer) {
-        const dynamicOtp = Math.floor(1000 + Math.random() * 9000).toString();
         return {
             bookingId: `booking_${offer.id}_${Date.now()}`,
             driver: {
                 ...offer,
                 mobile: '+923001234567',
-                otpDelivery: dynamicOtp,
             },
         };
     }

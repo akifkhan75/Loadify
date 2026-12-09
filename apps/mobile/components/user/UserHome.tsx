@@ -302,9 +302,15 @@ const ConfirmedPanel: React.FC<{onChat: (target: ChatTarget) => void}> = ({onCha
             <DriverName>{confirmedDriver.name}</DriverName>
             <Text>{confirmedDriver.vehicleName} - {confirmedDriver.licensePlate}</Text>
             <OtpCard>
-                <OtpLabel>Delivery Verification OTP</OtpLabel>
-                <OtpCode>{confirmedDriver.otpDelivery || '7829'}</OtpCode>
-                <OtpInstruction>Share with driver only upon cargo delivery</OtpInstruction>
+                <OtpLabel>{t('delivery_code_label')}</OtpLabel>
+                {confirmedDriver.otpDelivery ? (
+                    <>
+                        <OtpCode>{confirmedDriver.otpDelivery}</OtpCode>
+                        <OtpInstruction>{t('delivery_code_instruction')}</OtpInstruction>
+                    </>
+                ) : (
+                    <OtpInstruction>{t('delivery_code_pending')}</OtpInstruction>
+                )}
             </OtpCard>
             <CardActions>
                  <ActionButton onPress={() => onChat({id: confirmedDriver.id, name: confirmedDriver.name, chatId: confirmedDriver.chatId})}>
