@@ -212,6 +212,19 @@ export interface ApiOrganization {
     role: 'OWNER' | 'ADMIN' | 'DISPATCHER' | 'MEMBER';
 }
 
+export interface ApiOrganizationMember {
+    accountId: string;
+    role: ApiOrganization['role'];
+    account: { id: string; firstName: string | null; lastName: string | null; role: string };
+}
+
+export interface ApiOrganizationDetail {
+    id: string;
+    name: string;
+    taxId: string | null;
+    members: ApiOrganizationMember[];
+}
+
 export interface ApiHandoverCodes {
     /** Null once the pickup proof is submitted, outside the active window, or for legacy shipments. */
     pickupCode: string | null;

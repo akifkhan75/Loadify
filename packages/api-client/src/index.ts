@@ -19,6 +19,7 @@ import {
   ApiOrganization,
   ApiDashboard,
   ApiHandoverCodes,
+  ApiOrganizationDetail,
 } from '@loadify/types';
 
 export class LoadifyApiClient {
@@ -331,7 +332,7 @@ export class LoadifyApiClient {
     return res.data;
   }
 
-  async getOrganization(orgId: string): Promise<any> {
+  async getOrganization(orgId: string): Promise<ApiOrganizationDetail> {
     const res = await this.client.get(`/v1/organizations/${orgId}`);
     return res.data;
   }

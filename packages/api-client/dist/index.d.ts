@@ -1,4 +1,4 @@
-import { BookingSchedule, AvailableDriver, RideInfoFromAI, Language, ChatMessage, ServiceLevel, RideRequest, AuthResponse, AuthUser, ApiShipment, ApiQuote, ApiOffer, ApiTrackingLocation, ApiOrganization, ApiDashboard, ApiHandoverCodes } from '@loadify/types';
+import { BookingSchedule, AvailableDriver, RideInfoFromAI, Language, ChatMessage, ServiceLevel, RideRequest, AuthResponse, AuthUser, ApiShipment, ApiQuote, ApiOffer, ApiTrackingLocation, ApiOrganization, ApiDashboard, ApiHandoverCodes, ApiOrganizationDetail } from '@loadify/types';
 export declare class LoadifyApiClient {
     private client;
     private token;
@@ -103,7 +103,7 @@ export declare class LoadifyApiClient {
     getMe(): Promise<AuthUser>;
     listOrganizations(): Promise<ApiOrganization[]>;
     createOrganization(name: string, taxId?: string): Promise<any>;
-    getOrganization(orgId: string): Promise<any>;
+    getOrganization(orgId: string): Promise<ApiOrganizationDetail>;
     addOrganizationMember(orgId: string, accountId: string, role?: string): Promise<any>;
     getBusinessDashboard(orgId: string): Promise<ApiDashboard>;
     uploadBusinessCsv(orgId: string, rows: any[]): Promise<any>;
