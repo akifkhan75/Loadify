@@ -192,7 +192,7 @@ describe('OffersService', () => {
       expect(result.status).toBe(ShipmentStatus.ACCEPTED);
       expect(txMock.shipment.updateMany).toHaveBeenCalledWith({
         where: { id: 'ship-1', status: ShipmentStatus.PENDING, driverId: null },
-        data: { status: ShipmentStatus.ACCEPTED, driverId: 'dp-1', otpPickup: expect.stringMatching(/^\d{6}$/), otpDelivery: expect.stringMatching(/^\d{6}$/), otpFailedAttempts: 0 },
+        data: { status: ShipmentStatus.ACCEPTED, driverId: 'dp-1', otpPickup: expect.stringMatching(/^v1:/), otpDelivery: expect.stringMatching(/^v1:/), otpFailedAttempts: 0 },
       });
     });
 
@@ -314,8 +314,8 @@ describe('OffersService', () => {
         data: {
           status: ShipmentStatus.ACCEPTED,
           driverId: 'dp-1',
-          otpPickup: expect.stringMatching(/^\d{6}$/),
-          otpDelivery: expect.stringMatching(/^\d{6}$/),
+          otpPickup: expect.stringMatching(/^v1:/),
+          otpDelivery: expect.stringMatching(/^v1:/),
           otpFailedAttempts: 0,
         },
       });

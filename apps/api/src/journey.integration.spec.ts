@@ -1,3 +1,5 @@
+import { decryptHandoverCode } from './common/security/shipment-secrets.js';
+import { TrackingService } from './tracking/tracking.service.js';
 import { PrismaClient } from '@prisma/client';
 import { ShipmentsService } from './shipments/shipments.service.js';
 import { DriverService } from './driver/driver.service.js';
@@ -175,16 +177,25 @@ describe.skipIf(!url)('customer & driver journey reads (real PostgreSQL)', () =>
       expect(result).not.toHaveProperty('otpDelivery');
 
       const row = await prisma.shipment.findUniqueOrThrow({ where: { id: s.id } });
-      expect(row.otpPickup).toMatch(/^\d{6}$/);
-      expect(row.otpDelivery).toMatch(/^\d{6}$/);
+      // Stored encrypted: the database never holds the digits the customer is shown.
+      expect(row.otpPickup).toMatch(/^v1:/);
+      expect(row.otpDelivery).toMatch(/^v1:/);
       expect(row.otpFailedAttempts).toBe(0);
-      expect(await shipments.getHandoverCodes(ids.customer, s.id)).toEqual({ pickupCode: row.otpPickup, deliveryCode: row.otpDelivery });
+      const codes = await shipments.getHandoverCodes(ids.customer, s.id);
+      expect(codes.pickupCode).toMatch(/^\d{6}$/);
+      expect(codes.deliveryCode).toMatch(/^\d{6}$/);
+      expect(codes.pickupCode).toBe(decryptHandoverCode(row.otpPickup!, s.id, 'otpPickup'));
+      expect(row.otpPickup).not.toContain(codes.pickupCode!);
+      // ...and the code the customer sees is the one the driver can verify with.
+      const tracking = new TrackingService(prisma as any);
+      await expect(tracking.submitProofOfPickup(ids.driverA, s.id, { otpProvided: codes.pickupCode! })).resolves.toBeDefined();
       await expect(shipments.getHandoverCodes(ids.driverA, s.id)).rejects.toThrow();
 
       const mine: any = await shipments.getMyShipment(ids.customer, s.id);
       expect(mine.chatId).toBeTruthy();
       expect(mine.driver.accountId).toBe(ids.driverA);
       expect(JSON.stringify(mine)).not.toContain(row.otpDelivery!);
+      expect(JSON.stringify(mine)).not.toContain(codes.deliveryCode!);
       const jobs: any = await drivers.listMyJobs(ids.driverA);
       expect(jobs.active.find((j: any) => j.id === s.id).chatId).toBe(mine.chatId);
     });
@@ -194,7 +205,7 @@ describe.skipIf(!url)('customer & driver journey reads (real PostgreSQL)', () =>
       await offersSvc.userAcceptOffer(ids.customer, b.id);
       const row = await prisma.shipment.findUniqueOrThrow({ where: { id: s.id } });
       expect(row.driverId).toBe(ids.dpB);
-      expect(row.otpDelivery).toMatch(/^\d{6}$/);
+      expect(row.otpDelivery).toMatch(/^v1:/);
       expect((await prisma.offer.findUniqueOrThrow({ where: { id: a.id } })).status).toBe('REJECTED');
       await expect(offersSvc.userAcceptOffer(ids.customer, a.id)).rejects.toThrow();
       expect(await prisma.chat.count({ where: { shipmentId: s.id } })).toBe(1);
@@ -206,6 +217,17 @@ describe.skipIf(!url)('customer & driver journey reads (real PostgreSQL)', () =>
       await prisma.offerVersion.create({ data: { offerId: o.id, amount: 1, currency: 'PKR', proposedBy: 'USER', expiresAt: new Date(Date.now() - 1000) } });
       await expect(offersSvc.driverAcceptOffer(ids.driverA, o.id)).rejects.toThrow(/expired/);
       expect((await prisma.shipment.findUniqueOrThrow({ where: { id: s.id } })).status).toBe('PENDING');
+    });
+  });
+
+  describe('legacy plaintext handover codes (real database)', () => {
+    it('are upgraded in place when the customer reads them, with the same digits', async () => {
+      const s = await newShipment({ status: 'ACCEPTED', driverId: ids.dpA, otpPickup: '135790', otpDelivery: '246801' });
+      expect(await shipments.getHandoverCodes(ids.customer, s.id)).toEqual({ pickupCode: '135790', deliveryCode: '246801' });
+      const row = await prisma.shipment.findUniqueOrThrow({ where: { id: s.id } });
+      expect(row.otpPickup).toMatch(/^v1:/);
+      expect(row.otpDelivery).toMatch(/^v1:/);
+      expect(await shipments.getHandoverCodes(ids.customer, s.id)).toEqual({ pickupCode: '135790', deliveryCode: '246801' });
     });
   });
 

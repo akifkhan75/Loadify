@@ -330,5 +330,7 @@
   "ai_parse_failed": "تعذر تحديد المواقع. يرجى وضع الدبابيس على الخريطة.",
   "vehicle_type": "نوع المركبة",
   "any_vehicle": "أي مركبة مناسبة",
-  "vehicle_capacity_kg": "حتى {0} كغ"
+  "vehicle_capacity_kg": "حتى {0} كغ",
+  "share_delivery_code": "شارك مع المستلم",
+  "share_delivery_code_message": "رمز التسليم في لوديفاي هو {0}. أعطه للسائق فقط عند وصول الشحنة."
 }

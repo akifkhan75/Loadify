@@ -1,3 +1,4 @@
+import { encryptHandoverCode } from '../common/security/shipment-secrets.js';
 import { Test, TestingModule } from '@nestjs/testing';
 import { TrackingService } from './tracking.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -246,6 +247,26 @@ describe('TrackingService', () => {
 
   // ─── submitProofOfPickup ─────────────────────────────────────
 
+  describe('encrypted handover codes', () => {
+    it('verifies against an encrypted stored code, and never persists the code the driver typed', async () => {
+      const enc = encryptHandoverCode('424242', 'ship-1', 'otpPickup');
+      prisma.shipment.findUnique.mockResolvedValue({ ...mockShipment, otpPickup: enc });
+      prisma.proofOfPickup.findUnique.mockResolvedValue(null);
+      prisma.proofOfPickup.create.mockResolvedValue({});
+      await service.submitProofOfPickup('acc-driver-1', 'ship-1', { otpProvided: '424242' });
+      expect(prisma.proofOfPickup.create.mock.calls[0][0].data).not.toHaveProperty('otpProvided');
+      await expect(service.submitProofOfPickup('acc-driver-1', 'ship-1', { otpProvided: '000000' })).rejects.toThrow('Invalid OTP');
+    });
+
+    it('a ciphertext moved to another shipment never verifies', async () => {
+      const enc = encryptHandoverCode('424242', 'some-other-shipment', 'otpPickup');
+      prisma.shipment.findUnique.mockResolvedValue({ ...mockShipment, otpPickup: enc });
+      prisma.proofOfPickup.findUnique.mockResolvedValue(null);
+      await expect(service.submitProofOfPickup('acc-driver-1', 'ship-1', { otpProvided: '424242' })).rejects.toThrow();
+      expect(prisma.proofOfPickup.create).not.toHaveBeenCalled();
+    });
+  });
+
   describe('submitProofOfPickup', () => {
     it('should submit proof of pickup with valid OTP', async () => {
       prisma.shipment.findUnique.mockResolvedValue(mockShipment);
@@ -264,7 +285,6 @@ describe('TrackingService', () => {
           data: expect.objectContaining({
             shipmentId: 'ship-1',
             otpUsed: true,
-            otpProvided: '123456',
           }),
         }),
       );
@@ -327,7 +347,6 @@ describe('TrackingService', () => {
         expect.objectContaining({
           data: expect.objectContaining({
             otpUsed: true,
-            otpProvided: '567890',
             signatureUrl: 'https://example.com/sig.png',
           }),
         }),

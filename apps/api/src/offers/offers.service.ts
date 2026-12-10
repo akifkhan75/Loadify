@@ -87,7 +87,7 @@ export class OffersService {
         data: {
           status: ShipmentStatus.ACCEPTED,
           driverId: driver.id,
-          ...issueHandoverCodes(),
+          ...issueHandoverCodes(offer.shipmentId),
         },
       });
 
@@ -164,7 +164,7 @@ export class OffersService {
         data: {
           status: ShipmentStatus.ACCEPTED,
           driverId: offer.driverId,
-          ...issueHandoverCodes(),
+          ...issueHandoverCodes(offer.shipmentId),
         }
       });
 

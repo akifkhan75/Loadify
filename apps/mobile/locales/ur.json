@@ -330,5 +330,7 @@
   "ai_parse_failed": "ہم مقامات کا تعین نہیں کر سکے۔ براہ کرم نقشے پر پن لگائیں۔",
   "vehicle_type": "گاڑی کی قسم",
   "any_vehicle": "کوئی بھی موزوں گاڑی",
-  "vehicle_capacity_kg": "{0} کلوگرام تک"
+  "vehicle_capacity_kg": "{0} کلوگرام تک",
+  "share_delivery_code": "وصول کنندہ کے ساتھ شیئر کریں",
+  "share_delivery_code_message": "آپ کا لوڈیفائی ڈیلیوری کوڈ {0} ہے۔ سامان پہنچنے پر ہی ڈرائیور کو دیں۔"
 }

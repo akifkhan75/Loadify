@@ -1,3 +1,4 @@
+import { decryptHandoverCode } from '../common/security/shipment-secrets.js';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { TrackingService } from './tracking.service.js';
@@ -121,23 +122,24 @@ describe.skipIf(!url)('handover codes (real PostgreSQL)', () => {
 
     await shipments.resetHandover(adminId, s.id, 'customer reports the code was shared publicly', true);
     const after = await prisma.shipment.findUniqueOrThrow({ where: { id: s.id } });
-    expect(after.otpDelivery).toMatch(/^\d{6}$/);
+    expect(after.otpDelivery).toMatch(/^v1:/);
+    const newDelivery = decryptHandoverCode(after.otpDelivery!, s.id, 'otpDelivery');
     const log = await prisma.auditLog.findMany({ where: { entityId: s.id, action: 'HANDOVER_RESET' }, orderBy: { createdAt: 'asc' } });
     expect(log).toHaveLength(2);
     expect((log[0].details as any).previousFailedAttempts).toBe(5);
     expect((log[1].details as any).regenerated).toBe(true);
 
-    const stale = '654321' === after.otpDelivery ? '123456' : '654321';
+    const stale = '654321' === newDelivery ? '123456' : '654321';
     await expect(tracking.submitProofOfDelivery(ids.driver, s.id, { otpProvided: stale })).rejects.toThrow('Invalid OTP');
-    await expect(tracking.submitProofOfDelivery(ids.driver, s.id, { otpProvided: after.otpDelivery! })).resolves.toBeDefined();
+    await expect(tracking.submitProofOfDelivery(ids.driver, s.id, { otpProvided: newDelivery })).resolves.toBeDefined();
   });
 
   it('a reset also gives a legacy shipment (no codes) real ones', async () => {
     const s = await newShipment({ otpPickup: null, otpDelivery: null });
     await shipments.resetHandover(ids.customer, s.id, 'issuing codes to a legacy shipment', true);
     const row = await prisma.shipment.findUniqueOrThrow({ where: { id: s.id } });
-    expect(row.otpPickup).toMatch(/^\d{6}$/);
-    expect(row.otpDelivery).toMatch(/^\d{6}$/);
+    expect(row.otpPickup).toMatch(/^v1:/);
+    expect(row.otpDelivery).toMatch(/^v1:/);
     await expect(tracking.submitProofOfPickup(ids.driver, s.id, {})).rejects.toThrow('Invalid OTP');
   });
 

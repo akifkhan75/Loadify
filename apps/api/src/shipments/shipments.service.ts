@@ -3,7 +3,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { PricingService } from '../pricing/pricing.service.js';
 import { OfferStatus, ShipmentStatus, VehicleStatus } from '@prisma/client';
 import { LIVE_TRACKING_STATUSES } from '../tracking/tracking.service.js';
-import { issueHandoverCodes } from '../common/security/shipment-secrets.js';
+import { decryptHandoverCode, encryptHandoverCode, isEncryptedHandoverCode, issueHandoverCodes } from '../common/security/shipment-secrets.js';
 
 @Injectable()
 export class ShipmentsService {
@@ -303,10 +303,27 @@ export class ShipmentsService {
     if (!userProfile || shipment.userId !== userProfile.id) throw new ForbiddenException();
 
     const active = LIVE_TRACKING_STATUSES.includes(shipment.status);
+    await this.upgradeLegacyCodes(shipment);
     return {
-      pickupCode: active && !shipment.proofOfPickup ? shipment.otpPickup : null,
-      deliveryCode: active && !shipment.proofOfDelivery ? shipment.otpDelivery : null,
+      pickupCode: active && !shipment.proofOfPickup && shipment.otpPickup ? decryptHandoverCode(shipment.otpPickup, shipmentId, 'otpPickup') : null,
+      deliveryCode: active && !shipment.proofOfDelivery && shipment.otpDelivery ? decryptHandoverCode(shipment.otpDelivery, shipmentId, 'otpDelivery') : null,
     };
+  }
+
+  /**
+   * Rows written before encryption hold plaintext codes. When one is read, re-encrypt it in place (guarded on the
+   * old value so a concurrent reset is never overwritten). `scripts/encrypt-handover-codes.ts` does the rest in bulk.
+   */
+  private async upgradeLegacyCodes(shipment: { id: string; otpPickup: string | null; otpDelivery: string | null }) {
+    for (const field of ['otpPickup', 'otpDelivery'] as const) {
+      const stored = shipment[field];
+      if (stored && !isEncryptedHandoverCode(stored)) {
+        await this.prisma.shipment.updateMany({
+          where: { id: shipment.id, [field]: stored },
+          data: { [field]: encryptHandoverCode(stored, shipment.id, field) },
+        });
+      }
+    }
   }
 
   /**
@@ -326,7 +343,7 @@ export class ShipmentsService {
     await this.prisma.$transaction(async (tx) => {
       await tx.shipment.update({
         where: { id: shipmentId },
-        data: regenerate ? issueHandoverCodes() : { otpFailedAttempts: 0 },
+        data: regenerate ? issueHandoverCodes(shipmentId) : { otpFailedAttempts: 0 },
       });
       await tx.auditLog.create({
         data: {

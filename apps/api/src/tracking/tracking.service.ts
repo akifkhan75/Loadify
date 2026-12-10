@@ -2,6 +2,7 @@ import { Injectable, ForbiddenException, NotFoundException, BadRequestException 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { assertStoredFileUrl } from '../common/security/url-safety.js';
 import { timingSafeEqual } from 'node:crypto';
+import { decryptHandoverCode, type HandoverField } from '../common/security/shipment-secrets.js';
 
 /** Statuses during which live location may be captured and shown. */
 export const LIVE_TRACKING_STATUSES: readonly string[] = ['ACCEPTED', 'DISPATCHED', 'ARRIVED', 'LOADING', 'IN_TRANSIT'];
@@ -74,8 +75,9 @@ export class TrackingService {
    * it is compared, so parallel guesses cannot exceed the cap; a correct code resets the counter.
    * Returns whether a code was required (shipments assigned before codes existed have none).
    */
-  private async checkHandoverCode(shipmentId: string, expected: string | null, provided?: string): Promise<boolean> {
-    if (!expected) return false;
+  private async checkHandoverCode(shipmentId: string, stored: string | null, field: HandoverField, provided?: string): Promise<boolean> {
+    if (!stored) return false;
+    const expected = decryptHandoverCode(stored, shipmentId, field);
 
     const claimed = await this.prisma.shipment.updateMany({
       where: { id: shipmentId, otpFailedAttempts: { lt: MAX_HANDOVER_ATTEMPTS } },
@@ -99,13 +101,12 @@ export class TrackingService {
     const existing = await this.prisma.proofOfPickup.findUnique({ where: { shipmentId } });
     if (existing) throw new BadRequestException('Proof of pickup already submitted');
 
-    const otpUsed = await this.checkHandoverCode(shipmentId, shipment.otpPickup, data.otpProvided);
+    const otpUsed = await this.checkHandoverCode(shipmentId, shipment.otpPickup, 'otpPickup', data.otpProvided);
 
     return this.prisma.proofOfPickup.create({
       data: {
         shipmentId,
         otpUsed,
-        otpProvided: data.otpProvided,
         photos,
         notes: data.notes
       }
@@ -121,13 +122,12 @@ export class TrackingService {
     const existing = await this.prisma.proofOfDelivery.findUnique({ where: { shipmentId } });
     if (existing) throw new BadRequestException('Proof of delivery already submitted');
 
-    const otpUsed = await this.checkHandoverCode(shipmentId, shipment.otpDelivery, data.otpProvided);
+    const otpUsed = await this.checkHandoverCode(shipmentId, shipment.otpDelivery, 'otpDelivery', data.otpProvided);
 
     return this.prisma.proofOfDelivery.create({
       data: {
         shipmentId,
         otpUsed,
-        otpProvided: data.otpProvided,
         photos,
         signatureUrl,
         notes: data.notes

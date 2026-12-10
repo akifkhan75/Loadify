@@ -330,5 +330,7 @@
   "ai_parse_failed": "We couldn't work out the locations. Please set the pins on the map.",
   "vehicle_type": "Vehicle type",
   "any_vehicle": "Any suitable vehicle",
-  "vehicle_capacity_kg": "up to {0} kg"
+  "vehicle_capacity_kg": "up to {0} kg",
+  "share_delivery_code": "Share with receiver",
+  "share_delivery_code_message": "Your Loadify delivery code is {0}. Give it to the driver only when your cargo arrives."
 }

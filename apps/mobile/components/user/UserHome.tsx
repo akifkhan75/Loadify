@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, TouchableOpacity, ActivityIndicator, TextInput, Text, ScrollView, Image } from 'react-native';
+import { View, TouchableOpacity, ActivityIndicator, TextInput, Text, ScrollView, Image, Share } from 'react-native';
 import styled from 'styled-components/native';
 import { useTheme } from '../../hooks/useTheme.ts';
 import { useI18n } from '../../hooks/useI18n.ts';
@@ -157,6 +157,11 @@ const UserHome: React.FC<{ navigation: any }> = ({ navigation }) => {
                     <OtpLabel>{t(code.kind === 'pickup' ? 'pickup_code_label' : 'delivery_code_label')}</OtpLabel>
                     <OtpCode>{code.code}</OtpCode>
                     <OtpInstruction>{t(code.kind === 'pickup' ? 'pickup_code_instruction' : 'delivery_code_instruction')}</OtpInstruction>
+                    {code.kind === 'delivery' ? (
+                        <SecondaryButton onPress={() => { Share.share({ message: t('share_delivery_code_message', code.code) }).catch(() => undefined); }}>
+                            <SecondaryButtonText>{t('share_delivery_code')}</SecondaryButtonText>
+                        </SecondaryButton>
+                    ) : null}
                 </OtpCard>
             ) : null}
             {driverLocation?.timestamp ? <EtaText>{t('driver_location_updated', new Date(driverLocation.timestamp).toLocaleTimeString())}</EtaText> : null}

@@ -7,6 +7,8 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['**/*.spec.ts'],
+    // Test-only placeholder so key derivation works outside production; real deployments set HANDOVER_CODE_KEY.
+    env: { JWT_SECRET: 'test-only-jwt-secret-not-for-production-use-0123456789' },
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov', 'json-summary'],

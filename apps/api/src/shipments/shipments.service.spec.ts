@@ -1,3 +1,4 @@
+import { decryptHandoverCode, encryptHandoverCode } from '../common/security/shipment-secrets.js';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ShipmentsService } from './shipments.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -480,6 +481,26 @@ describe('ShipmentsService', () => {
 
     beforeEach(() => {
       prisma.userProfile.findUnique.mockResolvedValue(mockUserProfile);
+      prisma.shipment.updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    });
+
+    it('decrypts stored codes for the owner without rewriting them', async () => {
+      prisma.shipment.findUnique.mockResolvedValue(shipment({
+        otpPickup: encryptHandoverCode('111222', 'ship-1', 'otpPickup'),
+        otpDelivery: encryptHandoverCode('333444', 'ship-1', 'otpDelivery'),
+      }));
+      expect(await service.getHandoverCodes('acc-user-1', 'ship-1')).toEqual({ pickupCode: '111222', deliveryCode: '333444' });
+      expect(prisma.shipment.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('upgrades legacy plaintext codes in place when read, guarded on the old value', async () => {
+      prisma.shipment.findUnique.mockResolvedValue(shipment());
+      expect(await service.getHandoverCodes('acc-user-1', 'ship-1')).toEqual({ pickupCode: '123456', deliveryCode: '654321' });
+      expect(prisma.shipment.updateMany).toHaveBeenCalledTimes(2);
+      const first = prisma.shipment.updateMany.mock.calls[0][0];
+      expect(first.where).toEqual({ id: 'ship-1', otpPickup: '123456' });
+      expect(first.data.otpPickup).toMatch(/^v1:/);
+      expect(decryptHandoverCode(first.data.otpPickup, 'ship-1', 'otpPickup')).toBe('123456');
     });
 
     it('404s for unknown shipments', async () => {
@@ -560,13 +581,14 @@ describe('ShipmentsService', () => {
     it('can issue brand-new codes, and never returns any code in the response', async () => {
       const res = await service.resetHandover('adm-1', 'ship-1', 'customer reports the code was shared in a public chat', true);
       const data = auditTx.shipment.update.mock.calls[0][0].data;
-      expect(data.otpPickup).toMatch(/^\d{6}$/);
-      expect(data.otpDelivery).toMatch(/^\d{6}$/);
+      expect(data.otpPickup).toMatch(/^v1:/);
+      expect(data.otpDelivery).toMatch(/^v1:/);
+      expect(decryptHandoverCode(data.otpPickup, 'ship-1', 'otpPickup')).toMatch(/^\d{6}$/);
       expect(data.otpFailedAttempts).toBe(0);
       expect(auditTx.auditLog.create.mock.calls[0][0].data.details.regenerated).toBe(true);
-      expect(JSON.stringify(res)).not.toContain(data.otpPickup);
-      expect(JSON.stringify(res)).not.toContain(data.otpDelivery);
-      expect(JSON.stringify(auditTx.auditLog.create.mock.calls[0][0])).not.toContain(data.otpDelivery);
+      const plainDelivery = decryptHandoverCode(data.otpDelivery, 'ship-1', 'otpDelivery');
+      expect(JSON.stringify(res)).not.toContain(plainDelivery);
+      expect(JSON.stringify(auditTx.auditLog.create.mock.calls[0][0])).not.toContain(plainDelivery);
     });
   });
 
