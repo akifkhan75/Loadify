@@ -147,6 +147,7 @@ const DriverProfile: React.FC = () => {
                             thumbColor={theme.colors.card}
                         />
                     </ProfileLink>
+                    <ProfileLink iconName="file-text" label={t('legal')} color={theme.colors.textSecondary} onClick={() => handleShowLegal('legal', 'legal_terms_content')} />
                 </Section>
                 
                  <Section>

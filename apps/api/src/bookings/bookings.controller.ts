@@ -1,24 +1,28 @@
-import { Controller, Post, Body, UseGuards } from '@nestjs/common';
+import { Controller, Post, Get, Param, Body, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { TransitionBookingDto } from './dto/booking.dto.js';
 import { BookingsService } from './bookings.service.js';
-import { AuthGuard } from '@nestjs/passport';
+import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
+import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 
-@UseGuards(AuthGuard('jwt'))
-@Controller('v1/booking')
+@UseGuards(JwtAuthGuard)
+@Controller('v1/bookings')
 export class BookingsController {
   constructor(private readonly bookingsService: BookingsService) {}
 
-  @Post('ai-parse')
-  async parseWithAI(@Body() body: { prompt: string; language: string }) {
-    return this.bookingsService.parseWithAI(body.prompt, body.language);
+  @Post(':id/transition')
+  async transition(
+    @CurrentUser() user: any,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() body: TransitionBookingDto
+  ) {
+    return this.bookingsService.transition(id, user.id, user.role, body.status, body.reason);
   }
 
-  @Post('find-drivers')
-  async findDrivers(@Body() body: any) {
-    return this.bookingsService.findDrivers(body);
-  }
-
-  @Post('confirm')
-  async confirmBooking(@Body() body: { offer: any }) {
-    return this.bookingsService.confirmBooking(body.offer);
+  @Get(':id/events')
+  async getEvents(
+    @CurrentUser() user: any,
+    @Param('id', new ParseUUIDPipe()) id: string
+  ) {
+    return this.bookingsService.getEvents(id, user.id, user.role);
   }
 }

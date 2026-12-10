@@ -1,0 +1,21 @@
+---
+description: Loadify product and engineering guardrails
+alwaysApply: true
+---
+- Read README.md, relevant docs, and the active phase prompt before editing.
+- Audit the existing Expo app first; preserve working UI/navigation/behavior.
+- Pakistan-first, local truck delivery and scheduled jobs; cash + online payments.
+- One Expo app with customer/driver roles; Next.js business/admin portal alongside NestJS backend.
+- Use TypeScript strict, pnpm/Turborepo, NestJS modular monolith, PostgreSQL/Prisma, Redis/BullMQ, Docker, OpenAPI, WebSockets.
+- Keep apps/mobile, apps/web, apps/api, apps/worker and shared packages separated.
+- Server-side authorization for every record; verify role plus ownership/organization membership.
+- Never trust client-provided price, role, tenant ID, verification, payment status or booking state.
+- Offer acceptance must be atomic; counter-offers immutable versions.
+- Money = integer minor units + ISO currency. UTC instants + IANA timezone for schedules.
+- Payment webhooks must be verified and idempotent. Retryable commands need idempotency keys.
+- AI output is untrusted and cannot finalize bookings/payments.
+- Keep exact driver location restricted to authorized active jobs.
+- Overall coverage >=80%; critical-path target >=90%. Add negative and failure-path tests.
+- Never commit secrets or production data. Update .env.example/docs.
+- No mock success behavior in production. All features need loading/empty/error/offline/retry states where relevant.
+- End every phase with actual checks, coverage, migration notes, manual QA and known gaps.

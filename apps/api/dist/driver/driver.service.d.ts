@@ -8,9 +8,10 @@ export declare class DriverService {
             id: string;
             createdAt: Date;
             updatedAt: Date;
-            rideRequestId: string;
+            vehicleId: string;
+            status: import("@prisma/client").$Enums.OfferStatus;
             driverId: string;
-            status: string;
+            shipmentId: string;
         }[];
     }>;
     respondToRequest(requestId: string, response: string, newTime?: string): Promise<{

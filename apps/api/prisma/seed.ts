@@ -41,6 +41,78 @@ async function main() {
   });
 
   console.log({ user, driver });
+
+  // Phase 04 Pilot Configuration: Vehicle Categories
+  console.log('Seeding Phase 04 Vehicle Categories...');
+  await prisma.vehicleCategory.upsert({
+    where: { name: 'Shehzore' },
+    update: {},
+    create: {
+      name: 'Shehzore',
+      minPayloadCapacity: 500,
+      maxPayloadCapacity: 1500,
+      dimensionLength: 10,
+      dimensionWidth: 5,
+      dimensionHeight: 6,
+    },
+  });
+
+  await prisma.vehicleCategory.upsert({
+    where: { name: 'Mazda 22ft' },
+    update: {},
+    create: {
+      name: 'Mazda 22ft',
+      minPayloadCapacity: 2000,
+      maxPayloadCapacity: 5000,
+      dimensionLength: 22,
+      dimensionWidth: 7,
+      dimensionHeight: 8,
+    },
+  });
+
+  await prisma.vehicleCategory.upsert({
+    where: { name: '18-Wheeler' },
+    update: {},
+    create: {
+      name: '18-Wheeler',
+      minPayloadCapacity: 10000,
+      maxPayloadCapacity: 30000,
+      dimensionLength: 48,
+      dimensionWidth: 8,
+      dimensionHeight: 10,
+    },
+  });
+
+  // Pilot country and its default rate card (pricing is data: change these via the admin API, not code).
+  console.log('Seeding country and default rate card...');
+  const pk = await prisma.countryConfig.upsert({
+    where: { code: 'PK' },
+    update: {},
+    create: { code: 'PK', name: 'Pakistan', currencyCode: 'PKR', currencySymbol: 'Rs', timezone: 'Asia/Karachi', locale: 'en-PK', isActive: true },
+  });
+  if ((await prisma.rateCard.count({ where: { countryId: pk.id, vehicleCategoryId: null } })) === 0) {
+    await prisma.rateCard.create({
+      data: { countryId: pk.id, currency: pk.currencyCode, baseFareMinor: 200000, perKmMinor: 15000, perExtraKgMinor: 1000, freeWeightKg: 1000, minimumFareMinor: 0 },
+    });
+  }
+
+  // Service Areas
+  console.log('Seeding Service Areas...');
+  await prisma.serviceArea.upsert({
+    where: { name: 'Lahore' },
+    update: {},
+    create: {
+      name: 'Lahore',
+    },
+  });
+
+  await prisma.serviceArea.upsert({
+    where: { name: 'Karachi' },
+    update: {},
+    create: {
+      name: 'Karachi',
+    },
+  });
 }
 
 main()

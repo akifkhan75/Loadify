@@ -8,19 +8,22 @@ import { Module } from '@nestjs/common';
 import { AuthService } from './auth.service.js';
 import { AuthController } from './auth.controller.js';
 import { JwtModule } from '@nestjs/jwt';
+import { PassportModule } from '@nestjs/passport';
+import { JwtStrategy } from './jwt.strategy.js';
 let AuthModule = class AuthModule {
 };
 AuthModule = __decorate([
     Module({
         imports: [
+            PassportModule,
             JwtModule.register({
                 global: true,
                 secret: process.env.JWT_SECRET || 'secretKey',
-                signOptions: { expiresIn: '7d' },
+                signOptions: { expiresIn: '15m' },
             }),
         ],
         controllers: [AuthController],
-        providers: [AuthService],
+        providers: [AuthService, JwtStrategy],
     })
 ], AuthModule);
 export { AuthModule };

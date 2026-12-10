@@ -19,35 +19,136 @@ enum ServiceLevel {
   LUXURY
 }
 
-enum RideStatus {
+enum ShipmentStatus {
   PENDING
   ACCEPTED
-  IN_PROGRESS
-  COMPLETED
+  DISPATCHED
+  ARRIVED
+  LOADING
+  IN_TRANSIT
+  DELIVERED
   CANCELLED
+  FAILED
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum DocumentType {
+  DRIVING_LICENSE
+  NATIONAL_ID
+  VEHICLE_REGISTRATION
+  INSURANCE
+  FITNESS_CERTIFICATE
+  ROUTE_PERMIT
+}
+
+enum VehicleStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  MAINTENANCE
+}
+
+enum CargoType {
+  GENERAL
+  FRAGILE
+  HAZARDOUS
+  TEMPERATURE_CONTROLLED
+}
+
+enum OrgRole {
+  OWNER
+  ADMIN
+  MEMBER
+  DISPATCHER
 }
 
 model Account {
   id        String   @id @default(uuid())
   mobile    String   @unique
-  password  String
+  password  String?
   role      Role     @default(USER)
   firstName String?
   lastName  String?
+  email     String?  @unique
+  mobileVerified Boolean @default(false)
+  failedLoginCount Int @default(0)
+  lockedUntil DateTime?
+  mfaEnabled Boolean @default(false)
+  mfaSecret  String?
+  oauthProvider String?
+  oauthSubject  String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   userProfile   UserProfile?
   driverProfile DriverProfile?
   chatMessages  ChatMessage[]
+  sessions      Session[]
+  orgMemberships OrganizationMembership[]
+  verificationDocs VerificationDocument[]
+  reviewedDocs   VerificationDocument[] @relation("ReviewedDocuments")
+  auditLogs      AuditLog[]
+  otpChallenges  OtpChallenge[]
+
+  vehicles         Vehicle[] @relation("VehicleOwner")
+  reviewedVehicles VehicleDocument[] @relation("ReviewedVehicleDocs")
+  notifications    Notification[]
+  deviceTokens     DeviceToken[]
+  ledgerEntries    LedgerEntry[]
+  uploadedBatches  ShipmentImportBatch[]
+  createdTemplates RecurringTemplate[]
+  aiRequests       AiRequest[]
+  supportCases     SupportCase[]
+  reviewsGiven     Review[] @relation("ReviewsGiven")
+  reviewsReceived  Review[] @relation("ReviewsReceived")
+
+  @@unique([oauthProvider, oauthSubject])
+  @@index([mobile])
+}
+
+model OtpChallenge {
+  id        String   @id @default(uuid())
+  accountId String?
+  account   Account? @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  mobile    String
+  purpose   String   // VERIFY_MOBILE | RESET_PASSWORD | LOGIN
+  codeHash  String
+  expiresAt DateTime
+  consumedAt DateTime?
+  attempts  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([mobile, purpose])
+}
+
+model IdempotencyRecord {
+  id             String   @id @default(uuid())
+  key            String
+  accountId      String?
+  method         String
+  path           String
+  requestHash    String?
+  responseStatus Int
+  responseBody   Json
+  createdAt      DateTime @default(now())
+  expiresAt      DateTime
+
+  @@unique([key, method, path, accountId])
+  @@index([expiresAt])
 }
 
 model UserProfile {
   id        String   @id @default(uuid())
   accountId String   @unique
   account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  
-  rideRequests RideRequest[]
+  shipments Shipment[]
+  savedLocations SavedLocation[]
 }
 
 model DriverProfile {
@@ -56,49 +157,103 @@ model DriverProfile {
   account     Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   isOnline    Boolean  @default(false)
   vehicleType String?
+  verificationStatus VerificationStatus @default(PENDING)
   
-  driverOffers DriverOffer[]
-  acceptedRides RideRequest[]
+  driverOffers Offer[]
+  acceptedShipments Shipment[]
 }
 
-model RideRequest {
+model Shipment {
   id           String       @id @default(uuid())
   userId       String
   user         UserProfile  @relation(fields: [userId], references: [id], onDelete: Cascade)
   vehicleId    String?
   serviceLevel ServiceLevel @default(STANDARD)
+  // The vehicle class the customer asked for; null means any approved vehicle that can carry the cargo.
+  requestedCategoryId String?
+  requestedCategory   VehicleCategory? @relation(fields: [requestedCategoryId], references: [id])
   pickupTime   DateTime?
+  pickupAddress  String?
+  dropoffAddress String?
   pickupLat    Float?
   pickupLng    Float?
   dropoffLat   Float?
   dropoffLng   Float?
-  status       RideStatus   @default(PENDING)
+  status       ShipmentStatus @default(PENDING)
   driverId     String?
   driver       DriverProfile? @relation(fields: [driverId], references: [id])
   
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
-  offers       DriverOffer[]
+  offers       Offer[]
   chat         Chat?
+  cargoProfile CargoProfile?
+  stops        ShipmentStop[]
+  quote        PriceQuote?
+  events       ShipmentEvent[]
+  locationEvents LocationEvent[]
+  proofOfPickup ProofOfPickup?
+  proofOfDelivery ProofOfDelivery?
+
+  otpPickup    String?
+  otpDelivery  String?
+  otpFailedAttempts Int @default(0)
+
+  payment      Payment?
+  importRow    ShipmentImportRow?
+  supportCases SupportCase[]
+  review       Review?
+
+  @@index([userId])
+  @@index([driverId])
+  @@index([status])
 }
 
-model DriverOffer {
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  COUNTERED
+}
+
+model Offer {
   id            String       @id @default(uuid())
-  rideRequestId String
-  rideRequest   RideRequest  @relation(fields: [rideRequestId], references: [id], onDelete: Cascade)
+  shipmentId    String
+  shipment      Shipment     @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
   driverId      String
   driver        DriverProfile @relation(fields: [driverId], references: [id], onDelete: Cascade)
-  status        String       @default("PENDING") // PENDING, ACCEPTED, REJECTED
+  vehicleId     String
+  status        OfferStatus  @default(PENDING)
+  
+  versions      OfferVersion[]
   
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
+
+  @@unique([shipmentId, driverId])
+}
+
+model OfferVersion {
+  id               String    @id @default(uuid())
+  offerId          String
+  offer            Offer     @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  amount           Int       // Minor units
+  currency         String    @default("PKR")
+  terms            String?
+  proposedBy       Role      // USER or DRIVER
+  proposedSchedule DateTime? // Counter-proposed pickup/delivery time (preserves original in Shipment)
+  expiresAt        DateTime
+  isAccepted       Boolean   @default(false)
+
+  createdAt        DateTime  @default(now())
 }
 
 model Chat {
   id            String       @id @default(uuid())
-  rideRequestId String       @unique
-  rideRequest   RideRequest  @relation(fields: [rideRequestId], references: [id], onDelete: Cascade)
+  shipmentId    String       @unique
+  shipment      Shipment     @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
 
@@ -113,4 +268,520 @@ model ChatMessage {
   sender    Account  @relation(fields: [senderId], references: [id], onDelete: Cascade)
   text      String
   createdAt DateTime @default(now())
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  accountId    String
+  account      Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  refreshToken String   @unique
+  expiresAt    DateTime
+  isRevoked    Boolean  @default(false)
+  deviceInfo   String?
+  ipAddress    String?
+  createdAt    DateTime @default(now())
+}
+
+model Organization {
+  id          String   @id @default(uuid())
+  name        String
+  taxId       String?
+  isVerified  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members     OrganizationMembership[]
+  vehicles    Vehicle[]
+  importBatches ShipmentImportBatch[]
+  recurringTemplates RecurringTemplate[]
+}
+
+model OrganizationMembership {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  accountId      String
+  account        Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  role           OrgRole      @default(MEMBER)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, accountId])
+}
+
+model VerificationDocument {
+  id              String             @id @default(uuid())
+  accountId       String?
+  account         Account?           @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  documentType    DocumentType
+  fileUrl         String
+  status          VerificationStatus @default(PENDING)
+  rejectionReason String?
+  expiresAt       DateTime?
+  uploadedAt      DateTime           @default(now())
+  reviewedAt      DateTime?
+  reviewedById    String?
+  reviewedBy      Account?           @relation("ReviewedDocuments", fields: [reviewedById], references: [id])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actor      Account? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action     String
+  entityId   String?
+  entityType String?
+  details    Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+}
+
+model VehicleCategory {
+  id                 String    @id @default(uuid())
+  name               String    @unique // e.g., 'Shehzore', 'Mazda 22ft'
+  minPayloadCapacity Float
+  maxPayloadCapacity Float
+  dimensionLength    Float?
+  dimensionWidth     Float?
+  dimensionHeight    Float?
+  isActive           Boolean   @default(true)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  vehicles           Vehicle[]
+  shipments          Shipment[]
+  rateCards          RateCard[]
+}
+
+model Vehicle {
+  id               String          @id @default(uuid())
+  ownerId          String          // Can be individual Driver or an Organization
+  owner            Account         @relation("VehicleOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  organizationId   String?
+  organization     Organization?   @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  categoryId       String
+  category         VehicleCategory @relation(fields: [categoryId], references: [id])
+  
+  make             String
+  model            String
+  year             Int
+  licensePlate     String          @unique
+  status           VehicleStatus   @default(PENDING)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  documents        VehicleDocument[]
+}
+
+model VehicleDocument {
+  id              String             @id @default(uuid())
+  vehicleId       String
+  vehicle         Vehicle            @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  documentType    DocumentType
+  fileUrl         String
+  status          VerificationStatus @default(PENDING)
+  rejectionReason String?
+  expiresAt       DateTime?
+  uploadedAt      DateTime           @default(now())
+  reviewedAt      DateTime?
+  reviewedById    String?
+  reviewedBy      Account?           @relation("ReviewedVehicleDocs", fields: [reviewedById], references: [id])
+}
+
+model CargoProfile {
+  id            String      @id @default(uuid())
+  shipmentId    String      @unique
+  shipment      Shipment    @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  weight        Float
+  length        Float?
+  width         Float?
+  height        Float?
+  cargoType     CargoType   @default(GENERAL)
+  description   String?
+}
+
+model ServiceArea {
+  id          String   @id @default(uuid())
+  name        String   @unique // e.g., 'Lahore', 'Karachi'
+  polygon     Json?    // GeoJSON representation of boundaries
+  countryId   String?
+  country     CountryConfig? @relation(fields: [countryId], references: [id])
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model CountryConfig {
+  id              String   @id @default(uuid())
+  code            String   @unique // 'PK', 'AE'
+  name            String
+  currencyCode    String   @default("PKR")
+  currencySymbol  String   @default("Rs")
+  timezone        String   @default("Asia/Karachi")
+  locale          String   @default("en-PK")
+  distanceUnit    String   @default("km")
+  isActive        Boolean  @default(false)
+  supportEmail    String?
+  taxRatePercent  Float    @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  serviceAreas    ServiceArea[]
+  rateCards       RateCard[]
+}
+
+model ShipmentStop {
+  id         String   @id @default(uuid())
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  lat        Float
+  lng        Float
+  address    String?
+  orderIndex Int
+  contact    String?
+}
+
+// Pricing is data, not code. The most specific active card wins: vehicle category match first, then country match.
+// A card with no category/country applies to everything it is not overridden for. All amounts are integer minor units.
+model RateCard {
+  id                String   @id @default(uuid())
+  countryId         String?
+  country           CountryConfig? @relation(fields: [countryId], references: [id])
+  vehicleCategoryId String?
+  vehicleCategory   VehicleCategory? @relation(fields: [vehicleCategoryId], references: [id])
+  currency          String
+  baseFareMinor     Int
+  perKmMinor        Int
+  perExtraKgMinor   Int
+  freeWeightKg      Float    @default(1000)
+  minimumFareMinor  Int      @default(0)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([isActive, countryId, vehicleCategoryId])
+}
+
+model PriceQuote {
+  id            String   @id @default(uuid())
+  shipmentId    String   @unique
+  shipment      Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  amount        Int      // Minor units (e.g. cents/paisa)
+  currency      String   @default("PKR")
+  components    Json     // Base fare, distance, weight surcharge
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
+}
+
+model SavedLocation {
+  id        String   @id @default(uuid())
+  userId    String
+  user      UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String   // e.g., "Home", "Warehouse A"
+  lat       Float
+  lng       Float
+  address   String?
+  createdAt DateTime @default(now())
+}
+
+model ShipmentEvent {
+  id          String   @id @default(uuid())
+  shipmentId  String
+  shipment    Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  status      ShipmentStatus
+  actorId     String
+  actorRole   Role
+  reason      String?
+  notes       String?
+  createdAt   DateTime @default(now())
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+model OutboxEvent {
+  id          String   @id @default(uuid())
+  type        String   // e.g. "SHIPMENT_TRANSITION", "NOTIFICATION_SEND"
+  payload     Json
+  status      OutboxStatus @default(PENDING)
+  error       String?
+  retryCount  Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  processedAt DateTime?
+}
+
+model Notification {
+  id          String   @id @default(uuid())
+  userId      String
+  user        Account  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  body        String
+  data        Json?
+  status      OutboxStatus @default(PENDING)
+  readAt      DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId, createdAt])
+}
+
+// A push destination. A token belongs to exactly one account at a time: signing in on a device re-points it.
+model DeviceToken {
+  id         String   @id @default(uuid())
+  accountId  String
+  account    Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  token      String   @unique
+  platform   String   // ios | android | web
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  @@index([accountId])
+}
+
+model LocationEvent {
+  id          String   @id @default(uuid())
+  shipmentId  String
+  shipment    Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  driverId    String
+  lat         Float
+  lng         Float
+  heading     Float?
+  speed       Float?
+  accuracy    Float?
+  timestamp   DateTime @default(now())
+  
+  @@index([shipmentId, timestamp(sort: Desc)])
+}
+
+model ProofOfPickup {
+  id          String   @id @default(uuid())
+  shipmentId  String   @unique
+  shipment    Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  otpUsed     Boolean  @default(false)
+  otpProvided String?
+  photos      String[] // Array of URLs
+  notes       String?
+  timestamp   DateTime @default(now())
+}
+
+model ProofOfDelivery {
+  id          String   @id @default(uuid())
+  shipmentId  String   @unique
+  shipment    Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  otpUsed     Boolean  @default(false)
+  otpProvided String?
+  photos      String[]
+  signatureUrl String?
+  notes       String?
+  timestamp   DateTime @default(now())
+}
+
+enum PaymentMethod {
+  CASH
+  ONLINE
+}
+
+enum PaymentStatus {
+  PENDING
+  AUTHORIZED
+  CAPTURED          // Online payment confirmed by provider
+  CASH_COLLECTED    // Driver collected cash from customer (not yet reconciled)
+  RECONCILED        // Cash verified against driver ledger
+  SETTLED           // Platform settled with driver (payout completed)
+  FAILED
+  REFUNDED
+}
+
+model Payment {
+  id              String   @id @default(uuid())
+  shipmentId      String   @unique
+  shipment        Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  method          PaymentMethod
+  status          PaymentStatus @default(PENDING)
+  amount          Int      // minor units
+  currency        String   @default("PKR")
+  providerId      String?  // e.g. Sadapay or Stripe reference
+  clientSecret    String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  refunds         Refund[]
+  ledgerEntries   LedgerEntry[]
+}
+
+model Refund {
+  id              String   @id @default(uuid())
+  paymentId       String
+  payment         Payment  @relation(fields: [paymentId], references: [id])
+  amount          Int
+  reason          String?
+  providerId      String?
+  status          PaymentStatus @default(PENDING)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+enum LedgerEntryType {
+  CHARGE
+  COMMISSION
+  DRIVER_EARNING
+  PAYOUT
+  CASH_REMITTANCE
+}
+
+model LedgerEntry {
+  id              String   @id @default(uuid())
+  accountId       String?  // nullable if platform commission
+  account         Account? @relation(fields: [accountId], references: [id])
+  paymentId       String?
+  payment         Payment? @relation(fields: [paymentId], references: [id])
+  type            LedgerEntryType
+  amount          Int      // positive for credit, negative for debit
+  currency        String   @default("PKR")
+  description     String?
+  createdAt       DateTime @default(now())
+}
+
+model WebhookEvent {
+  id              String   @id // provider webhook id
+  provider        String
+  type            String
+  payload         Json
+  processed       Boolean  @default(false)
+  createdAt       DateTime @default(now())
+}
+
+enum ImportStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+model ShipmentImportBatch {
+  id              String   @id @default(uuid())
+  orgId           String
+  organization    Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  uploadedBy      String
+  account         Account  @relation(fields: [uploadedBy], references: [id])
+  status          ImportStatus @default(PENDING)
+  totalRows       Int      @default(0)
+  successfulRows  Int      @default(0)
+  failedRows      Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  rows            ShipmentImportRow[]
+}
+
+model ShipmentImportRow {
+  id              String   @id @default(uuid())
+  batchId         String
+  batch           ShipmentImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  rowIndex        Int
+  rawData         Json
+  status          ImportStatus @default(PENDING)
+  errorMsg        String?
+  shipmentId      String?  @unique
+  shipment        Shipment? @relation(fields: [shipmentId], references: [id], onDelete: SetNull)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model RecurringTemplate {
+  id              String   @id @default(uuid())
+  orgId           String
+  organization    Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  createdById     String
+  account         Account  @relation(fields: [createdById], references: [id])
+  cronExpression  String
+  // IANA zone the cron expression is evaluated in ("every Monday 09:00" means local 09:00, across DST changes).
+  timezone        String
+  payloadTemplate Json     // Pick-up, drop-off, cargo details
+  isActive        Boolean  @default(true)
+  nextRunAt       DateTime? // UTC instant of the next occurrence
+  lastRunAt       DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  runs            RecurringRun[]
+
+  @@index([isActive, nextRunAt])
+}
+
+// One row per (template, scheduled occurrence). The unique key is what makes execution idempotent: a retry, a crash
+// or two worker replicas can never create the same occurrence's shipment twice.
+model RecurringRun {
+  id           String   @id @default(uuid())
+  templateId   String
+  template     RecurringTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  scheduledFor DateTime
+  status       String   // CREATED | SKIPPED | FAILED
+  reason       String?
+  shipmentId   String?
+  createdAt    DateTime @default(now())
+
+  @@unique([templateId, scheduledFor])
+}
+
+model AiRequest {
+  id              String   @id @default(uuid())
+  accountId       String
+  account         Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  rawPrompt       String
+  parsedResult    Json?
+  status          String   @default("PENDING") // PENDING, SUCCESS, FAILED
+  errorMsg        String?
+  createdAt       DateTime @default(now())
+}
+
+enum SupportCaseStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum SupportCaseType {
+  DISPUTE
+  LOST_CARGO
+  DAMAGED_CARGO
+  GENERAL
+}
+
+model SupportCase {
+  id              String   @id @default(uuid())
+  accountId       String
+  account         Account  @relation(fields: [accountId], references: [id])
+  shipmentId      String?
+  shipment        Shipment? @relation(fields: [shipmentId], references: [id])
+  type            SupportCaseType
+  status          SupportCaseStatus @default(OPEN)
+  subject         String
+  description     String
+  evidenceUrl     String?  // Reference to S3 or secure store
+  resolution      String?
+  resolvedAt      DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model Review {
+  id              String   @id @default(uuid())
+  shipmentId      String   @unique
+  shipment        Shipment @relation(fields: [shipmentId], references: [id])
+  reviewerId      String
+  reviewer        Account  @relation("ReviewsGiven", fields: [reviewerId], references: [id])
+  revieweeId      String
+  reviewee        Account  @relation("ReviewsReceived", fields: [revieweeId], references: [id])
+  rating          Int      // 1 to 5
+  comment         String?
+  isModerated     Boolean  @default(false)
+  moderationReason String?
+  createdAt       DateTime @default(now())
 }

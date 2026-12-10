@@ -121,9 +121,6 @@ export const LanguageProvider: React.FC<LanguageProviderProps> = ({ children }) 
           return;
         }
         
-        // Fallback to best device language
-        const locales = RNLocalize.getLocales();
-        const deviceLang = locales[0]?.languageCode;
         const supportedLangs: Language[] = ['en', 'ar', 'ur'];
         const bestMatch = RNLocalize.findBestLanguageTag(supportedLangs);
         

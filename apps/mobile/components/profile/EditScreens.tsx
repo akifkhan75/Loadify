@@ -163,11 +163,11 @@ export const ManageAddressesScreen: React.FC<ManageAddressesProps> = ({ onBack }
             <Card>
                 <InputGroup>
                     <InputLabel>{t('home_address')}</InputLabel>
-                    <StyledInput value={addresses.home || ''} onChangeText={(val) => setAddresses({...addresses, home: val})} />
+                    <StyledInput value={addresses.home || ''} onChangeText={(val: string) => setAddresses({...addresses, home: val})} />
                 </InputGroup>
                 <InputGroup>
                     <InputLabel>{t('work_address')}</InputLabel>
-                    <StyledInput value={addresses.work || ''} onChangeText={(val) => setAddresses({...addresses, work: val})} />
+                    <StyledInput value={addresses.work || ''} onChangeText={(val: string) => setAddresses({...addresses, work: val})} />
                 </InputGroup>
             </Card>
             <SubmitButton onPress={handleSave} disabled={isLoading}>

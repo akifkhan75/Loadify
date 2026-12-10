@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
-import { useAppSelector } from '../store/hooks.ts';
-import { selectAuth } from '../store/slices/authSlice.ts';
+import { useAppDispatch, useAppSelector } from '../store/hooks.ts';
+import { selectAuth, restoreSession } from '../store/slices/authSlice.ts';
 import AuthNavigator from './AuthNavigator.tsx';
 import UserNavigator from './UserNavigator.tsx';
 import DriverNavigator from './DriverNavigator.tsx';
@@ -10,8 +10,13 @@ import { useTheme } from '../hooks/useTheme.ts';
 import { StatusBar } from 'react-native';
 
 const AppNavigator: React.FC = () => {
+    const dispatch = useAppDispatch();
     const { view } = useAppSelector(selectAuth);
     const { theme, themeMode } = useTheme();
+
+    useEffect(() => {
+        dispatch(restoreSession());
+    }, [dispatch]);
     
     // Create a theme object that conforms to the React Navigation theme structure.
     const navigationTheme = {
@@ -25,10 +30,10 @@ const AppNavigator: React.FC = () => {
           notification: theme.colors.notification,
         },
         fonts: {
-          regular: { fontFamily: theme.fontFamily.body || 'System', fontWeight: '400' },
-          medium: { fontFamily: theme.fontFamily.body || 'System', fontWeight: '500' },
-          light: { fontFamily: theme.fontFamily.body || 'System', fontWeight: '300' },
-          thin: { fontFamily: theme.fontFamily.body || 'System', fontWeight: '100' },
+          regular: { fontFamily: theme.fontFamily.body || 'System', fontWeight: '400' as const },
+          medium: { fontFamily: theme.fontFamily.body || 'System', fontWeight: '500' as const },
+          bold: { fontFamily: theme.fontFamily.body || 'System', fontWeight: '700' as const },
+          heavy: { fontFamily: theme.fontFamily.body || 'System', fontWeight: '900' as const },
         },
       };
       

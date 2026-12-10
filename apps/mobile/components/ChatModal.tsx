@@ -1,8 +1,10 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Modal, FlatList, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator, View, Text, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ChatMessage } from '../types/types.ts';
-import { getChatHistory, sendMessage } from '../services/api.ts';
+import type { ApiChatMessage } from '@loadify/types';
+import { getChatMessages, sendChatMessage } from '../services/api.ts';
+import { messageOf } from '../store/slices/bookingSlice.ts';
+import { usePolling } from '../hooks/usePolling.ts';
 import { useI18n } from '../hooks/useI18n.ts';
 import Icon from './common/Icon.tsx';
 import styled from 'styled-components/native';
@@ -19,41 +21,47 @@ interface ChatModalProps {
 const ChatModal: React.FC<ChatModalProps> = ({ isVisible, onClose, chatId, currentUserId, otherUserName }) => {
     const { t } = useI18n();
     const { theme } = useTheme();
-    const [messages, setMessages] = useState<ChatMessage[]>([]);
+    const [messages, setMessages] = useState<ApiChatMessage[]>([]);
+    const [sendError, setSendError] = useState<string | null>(null);
     const [newMessage, setNewMessage] = useState('');
     const [isLoading, setIsLoading] = useState(true);
     const [isSending, setIsSending] = useState(false);
     const flatListRef = useRef<FlatList>(null);
 
-    const fetchMessages = async () => {
+    const fetchMessages = useCallback(async () => {
         try {
-            const history = await getChatHistory(chatId);
-            setMessages(history);
+            // The server returns oldest-first; the inverted list wants newest-first.
+            const history = await getChatMessages(chatId);
+            setMessages([...history].reverse());
         } catch (error) {
-            console.error("Failed to fetch chat history:", error);
+            console.warn("Failed to fetch chat history:", error);
         } finally {
             setIsLoading(false);
         }
-    };
+    }, [chatId]);
     
     useEffect(() => {
         if (isVisible) {
             setIsLoading(true);
             fetchMessages();
         }
-    }, [isVisible, chatId]);
+    }, [isVisible, fetchMessages]);
+
+    usePolling(fetchMessages, 5000, isVisible);
 
     const handleSendMessage = async () => {
-        if (!newMessage.trim()) return;
+        const text = newMessage.trim();
+        if (!text || isSending) return;
 
         setIsSending(true);
+        setSendError(null);
         try {
-            const sentMessage = await sendMessage(chatId, currentUserId, newMessage.trim());
-            setMessages(prev => [sentMessage, ...prev]);
+            // The server records the sender from the session; the client never names one.
+            const sentMessage = await sendChatMessage(chatId, text);
+            setMessages(prev => [sentMessage, ...prev.filter(m => m.id !== sentMessage.id)]);
             setNewMessage('');
         } catch (error) {
-            console.error("Failed to send message:", error);
-            alert("Could not send message.");
+            setSendError(messageOf(error, t('chat_send_failed')));
         } finally {
             setIsSending(false);
         }
@@ -82,8 +90,8 @@ const ChatModal: React.FC<ChatModalProps> = ({ isVisible, onClose, chatId, curre
                         ref={flatListRef}
                         data={messages}
                         inverted
-                        keyExtractor={item => item.id}
-                        renderItem={({ item }) => {
+                        keyExtractor={(item: any) => item.id}
+                        renderItem={({ item }: { item: any }) => {
                             const isSentByMe = item.senderId === currentUserId;
                             return (
                                 <MessageRow isSentByMe={isSentByMe}>
@@ -100,6 +108,7 @@ const ChatModal: React.FC<ChatModalProps> = ({ isVisible, onClose, chatId, curre
                         )}
                     />
 
+                    {sendError ? <EmptyText style={{ color: '#c0392b', paddingHorizontal: 16 }}>{sendError}</EmptyText> : null}
                     <Footer>
                         <StyledInput
                             value={newMessage}
@@ -137,7 +146,7 @@ const HeaderTitle = styled(Text)`
     color: ${props => props.theme.colors.text};
 `;
 const CloseButton = styled(TouchableOpacity)``;
-const MessageList = styled(FlatList<ChatMessage>)`
+const MessageList = styled(FlatList<ApiChatMessage>)`
     flex: 1;
     padding: 0 16px;
 `;

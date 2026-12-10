@@ -1,97 +1,31 @@
-This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
+# Loadify Implementation Blueprint — Pakistan-First
 
-# Getting Started
+This pack is the implementation source of truth for the existing 20–30% developed React Native + Expo app and its evolution into a full-stack logistics platform.
 
-> **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
+## Locked product decisions
+- Initial geography: Pakistan first, then expand.
+- Initial service: local truck delivery and scheduled jobs.
+- Payments: cash and online payments.
+- Mobile: one Expo app with customer and driver roles.
+- Web: build the business portal alongside the backend; include secure platform-admin tools.
+- Backend: NestJS, PostgreSQL, Prisma.
+- Infra: Docker, pnpm workspaces, Turborepo, CI/CD.
+- Quality: >=80% overall line and branch coverage; >=90% target for critical-path logic.
+- Preserve existing mobile design and working behavior; audit before editing.
 
-## Step 1: Start Metro
+## Start here
+1. Back up/commit the repository.
+2. Add or merge `CLAUDE.md`, `GEMINI.md`, and `.cursor/rules/loadify.mdc` into the repository root, preserving useful existing rules.
+3. Give your chosen agent `prompts/00_MASTER_AUDIT.md`. It is read-only.
+4. Review `IMPLEMENTATION-AUDIT.md` and `IMPLEMENTATION-PLAN.md` produced by the agent.
+5. Implement one phase at a time using the matching prompt in `prompts/phases/`.
+6. Require the completion report described in `docs/ENGINEERING_STANDARDS.md`.
+7. Close Partial/Pending security gaps using [docs/PARTIAL_PENDING_ROADMAP.md](docs/PARTIAL_PENDING_ROADMAP.md) (Waves A–F).
 
-First, you will need to run **Metro**, the JavaScript build tool for React Native.
+## Phase sequence
+P00 Audit; P01 Foundation/CI; P02 Monorepo/API skeleton; P03 Identity/organizations/driver verification; P04 vehicles/service areas/cargo; P05 shipment creation/pricing/scheduling; P06 matching/offers/counter-offers; P07 booking lifecycle/notifications; P08 tracking/proof of delivery; P09 cash/online payments/ledger/payouts; P10 business portal/dispatch/bulk jobs; P11 AI assistant; P12 support/admin/disputes/analytics; P13 hardening/Pakistan pilot; P14 internationalization/country expansion.
 
-To start the Metro dev server, run the following command from the root of your React Native project:
+Do not run all prompts in one agent session. Each phase must be reviewed, tested and merged before starting dependent phases.
 
-```sh
-# Using npm
-npm start
-
-# OR using Yarn
-yarn start
-```
-
-## Step 2: Build and run your app
-
-With Metro running, open a new terminal window/pane from the root of your React Native project, and use one of the following commands to build and run your Android or iOS app:
-
-### Android
-
-```sh
-# Using npm
-npm run android
-
-# OR using Yarn
-yarn android
-```
-
-### iOS
-
-For iOS, remember to install CocoaPods dependencies (this only needs to be run on first clone or after updating native deps).
-
-The first time you create a new project, run the Ruby bundler to install CocoaPods itself:
-
-```sh
-bundle install
-```
-
-Then, and every time you update your native dependencies, run:
-
-```sh
-bundle exec pod install
-```
-
-For more information, please visit [CocoaPods Getting Started guide](https://guides.cocoapods.org/using/getting-started.html).
-
-```sh
-# Using npm
-npm run ios
-
-# OR using Yarn
-yarn ios
-```
-
-If everything is set up correctly, you should see your new app running in the Android Emulator, iOS Simulator, or your connected device.
-
-This is one way to run your app — you can also build it directly from Android Studio or Xcode.
-
-## Step 3: Modify your app
-
-Now that you have successfully run the app, let's make changes!
-
-Open `App.tsx` in your text editor of choice and make some changes. When you save, your app will automatically update and reflect these changes — this is powered by [Fast Refresh](https://reactnative.dev/docs/fast-refresh).
-
-When you want to forcefully reload, for example to reset the state of your app, you can perform a full reload:
-
-- **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Dev Menu**, accessed via <kbd>Ctrl</kbd> + <kbd>M</kbd> (Windows/Linux) or <kbd>Cmd ⌘</kbd> + <kbd>M</kbd> (macOS).
-- **iOS**: Press <kbd>R</kbd> in iOS Simulator.
-
-## Congratulations! :tada:
-
-You've successfully run and modified your React Native App. :partying_face:
-
-### Now what?
-
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [docs](https://reactnative.dev/docs/getting-started).
-
-# Troubleshooting
-
-If you're having issues getting the above steps to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
-
-# Learn More
-
-To learn more about React Native, take a look at the following resources:
-
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+## Important
+This is a blueprint, not proof that code or integrations already exist. Provider choices, payment availability, licensing, tax, insurance and operational obligations must be validated for Pakistan and for each future country. Never hardcode legal assumptions.

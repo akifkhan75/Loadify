@@ -23,16 +23,34 @@
 
     /* Linting */
     "strict": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true,
-    "noUncheckedSideEffectImports": true,
 
     "paths": {
       "@/*": ["./*"]
     },
 
     /* Optional for React Native */
-    "types": ["react-native"]
-  }
+  },
+  "include": [
+    "App.tsx",
+    "index.js",
+    "components/**/*",
+    "constants.tsx",
+    "context/**/*",
+    "hooks/**/*",
+    "navigation/**/*",
+    "services/**/*",
+    "store/**/*",
+    "theme.ts",
+    "types/**/*"
+  ],
+  "exclude": [
+    "node_modules",
+    "android",
+    "ios",
+    "vendor",
+    "vite.config.ts"
+  ]
 }

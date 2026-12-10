@@ -1,28 +1,25 @@
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
-import { Driver, DocumentStatus } from '../../types/types.ts';
 import { useI18n } from '../../hooks/useI18n.ts';
 import { useTheme } from '../../hooks/useTheme.ts';
 import styled from 'styled-components/native';
 import Icon from '../common/Icon.tsx';
+import { useAppSelector } from '../../store/hooks.ts';
 
 interface WaitingForApprovalProps {
-    driver: Driver;
     onLogout: () => void;
 }
 
-const DocumentStatusPill: React.FC<{ status: DocumentStatus }> = ({ status }) => {
+const DocumentStatusPill: React.FC<{ status: string }> = ({ status }) => {
     const { t } = useI18n();
     const { theme } = useTheme();
 
-    const statusMap = {
-        [DocumentStatus.APPROVED]: { text: t('doc_approved'), color: theme.colors.success, bgColor: `${theme.colors.success}20`, icon: 'check-circle' },
-        [DocumentStatus.PENDING]: { text: t('doc_pending'), color: '#F59E0B', bgColor: '#F59E0B20', icon: 'clock' },
-        [DocumentStatus.REJECTED]: { text: t('doc_rejected'), color: theme.colors.notification, bgColor: `${theme.colors.notification}20`, icon: 'x-circle' },
-        [DocumentStatus.NOT_UPLOADED]: { text: t('doc_not_uploaded'), color: theme.colors.textSecondary, bgColor: theme.colors.border, icon: 'alert-circle' },
+    const statusMap: Record<string, { text: string; color: string; bgColor: string; icon: string }> = {
+        APPROVED: { text: t('doc_approved'), color: theme.colors.success, bgColor: `${theme.colors.success}20`, icon: 'check-circle' },
+        PENDING: { text: t('doc_pending'), color: '#F59E0B', bgColor: '#F59E0B20', icon: 'clock' },
+        REJECTED: { text: t('doc_rejected'), color: theme.colors.notification, bgColor: `${theme.colors.notification}20`, icon: 'x-circle' },
     };
-
-    const currentStatus = statusMap[status];
+    const currentStatus = statusMap[status] ?? statusMap.PENDING;
 
     return (
         <PillContainer style={{ backgroundColor: currentStatus.bgColor }}>
@@ -32,22 +29,23 @@ const DocumentStatusPill: React.FC<{ status: DocumentStatus }> = ({ status }) =>
     );
 };
 
-const WaitingForApproval: React.FC<WaitingForApprovalProps> = ({ driver, onLogout }) => {
+const WaitingForApproval: React.FC<WaitingForApprovalProps> = ({ onLogout }) => {
     const { t } = useI18n();
-
-    const documents = Object.entries(driver.profile.documents);
+    const { documents, verificationStatus } = useAppSelector(state => state.driver);
+    const rejected = verificationStatus === 'REJECTED';
 
     return (
         <Container>
             <Card>
-                <Title>{t('awaiting_approval')}</Title>
-                <Description>{t('approval_desc')}</Description>
+                <Title>{t(rejected ? 'approval_rejected_title' : 'approval_pending_title')}</Title>
+                <Description>{t(rejected ? 'approval_rejected_desc' : 'approval_pending_desc')}</Description>
 
                 <StatusBox>
                     <StatusBoxTitle>{t('document_status')}</StatusBoxTitle>
-                    {documents.map(([key, doc]) => (
-                        <StatusRow key={key}>
-                            <DocumentName>{t(doc.nameKey)}</DocumentName>
+                    {documents.length === 0 ? <Description>{t('no_documents_submitted')}</Description> : null}
+                    {documents.map(doc => (
+                        <StatusRow key={doc.id}>
+                            <DocumentName>{doc.documentType.replace(/_/g, ' ').toLowerCase()}</DocumentName>
                             <DocumentStatusPill status={doc.status} />
                         </StatusRow>
                     ))}

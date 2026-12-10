@@ -22,5 +22,21 @@
   "engines": {
     "node": ">=18"
   },
-  "packageManager": "pnpm@9.0.0"
+  "packageManager": "pnpm@9.0.0",
+  "pnpm": {
+    "overrides": {
+      "@react-native-community/cli": "^19.1.2",
+      "@react-native-community/cli-server-api": "^19.1.2",
+      "body-parser@^2": "^2.4.0",
+      "multer": "^2.5.0",
+      "qs@^6": "^6.16.1",
+      "follow-redirects": "^1.16.2",
+      "cross-spawn@^7": "^7.1.1",
+      "engine.io@^6": "^6.6.13",
+      "ws@^8": "^8.23.0",
+      "ws@^7": "^7.5.14",
+      "ws@^6": "^6.2.7",
+      "terser@^5": "^5.51.3"
+    }
+  }
 }

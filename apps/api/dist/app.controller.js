@@ -17,6 +17,9 @@ let AppController = class AppController {
     getHello() {
         return this.appService.getHello();
     }
+    getHealth() {
+        return { status: 'OK', timestamp: new Date() };
+    }
 };
 __decorate([
     Get(),
@@ -24,6 +27,12 @@ __decorate([
     __metadata("design:paramtypes", []),
     __metadata("design:returntype", String)
 ], AppController.prototype, "getHello", null);
+__decorate([
+    Get('v1/health'),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", []),
+    __metadata("design:returntype", Object)
+], AppController.prototype, "getHealth", null);
 AppController = __decorate([
     Controller(),
     __metadata("design:paramtypes", [AppService])

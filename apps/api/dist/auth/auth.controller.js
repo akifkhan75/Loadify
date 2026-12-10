@@ -25,6 +25,13 @@ let AuthController = class AuthController {
     async login(dto) {
         return this.authService.login(dto);
     }
+    async logout(refreshToken) {
+        await this.authService.logout(refreshToken);
+        return { message: 'Logged out successfully' };
+    }
+    async refresh(refreshToken) {
+        return this.authService.refreshToken(refreshToken);
+    }
 };
 __decorate([
     Post('register'),
@@ -41,6 +48,22 @@ __decorate([
     __metadata("design:paramtypes", [LoginDto]),
     __metadata("design:returntype", Promise)
 ], AuthController.prototype, "login", null);
+__decorate([
+    HttpCode(HttpStatus.OK),
+    Post('logout'),
+    __param(0, Body('refreshToken')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String]),
+    __metadata("design:returntype", Promise)
+], AuthController.prototype, "logout", null);
+__decorate([
+    HttpCode(HttpStatus.OK),
+    Post('refresh'),
+    __param(0, Body('refreshToken')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String]),
+    __metadata("design:returntype", Promise)
+], AuthController.prototype, "refresh", null);
 AuthController = __decorate([
     Controller('v1/auth'),
     __metadata("design:paramtypes", [AuthService])
