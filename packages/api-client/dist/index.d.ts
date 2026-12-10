@@ -57,6 +57,11 @@ export declare class LoadifyApiClient {
     }>;
     getDriverDashboard(): Promise<{
         isOnline: boolean;
+        verificationStatus: string | null;
+    }>;
+    /** Only approved drivers may go online; the server refuses otherwise. */
+    setDriverOnline(isOnline: boolean): Promise<{
+        isOnline: boolean;
     }>;
     /** `amount` is integer minor units. `proposedSchedule` is an ISO-8601 instant. */
     driverCounterOffer(offerId: string, amount: number, terms?: string, proposedSchedule?: string): Promise<unknown>;

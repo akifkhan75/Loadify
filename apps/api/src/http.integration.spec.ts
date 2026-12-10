@@ -301,6 +301,18 @@ describe('HTTP integration (real pipeline, mocked Prisma)', () => {
       expect(JSON.stringify(jobs.body)).not.toMatch(/123456|654321|otp/i);
     });
 
+    it('driver status: DRIVER-only, validated, and only approved drivers can go online', async () => {
+      await request(http).patch('/api/v1/driver/status').send({ isOnline: true }).expect(401);
+      await request(http).patch('/api/v1/driver/status').set('Authorization', `Bearer ${token('USER')}`).send({ isOnline: true }).expect(403);
+      await request(http).patch('/api/v1/driver/status').set('Authorization', `Bearer ${token('DRIVER', 'drv1')}`).send({ isOnline: 'yes' }).expect(400);
+      prisma.driverProfile.findUnique.mockResolvedValueOnce({ id: 'dp1', verificationStatus: 'PENDING' });
+      await request(http).patch('/api/v1/driver/status').set('Authorization', `Bearer ${token('DRIVER', 'drv1')}`).send({ isOnline: true }).expect(403);
+      prisma.driverProfile.findUnique.mockResolvedValueOnce({ id: 'dp1', verificationStatus: 'APPROVED' });
+      prisma.driverProfile.update.mockResolvedValueOnce({});
+      const ok = await request(http).patch('/api/v1/driver/status').set('Authorization', `Bearer ${token('DRIVER', 'drv1')}`).send({ isOnline: true }).expect(200);
+      expect(ok.body).toEqual({ isOnline: true });
+    });
+
     it('the old stub driver endpoint no longer pretends to succeed', async () => {
       await request(http).post(`/api/v1/driver/requests/${UUID.shipment}/respond`).set('Authorization', `Bearer ${token('DRIVER', 'drv1')}`).send({ response: 'ACCEPT' }).expect(404);
     });
@@ -313,9 +325,9 @@ describe('HTTP integration (real pipeline, mocked Prisma)', () => {
   describe('authorization', () => {
     it('keeps driver-only routes away from customers', async () => {
       await request(http).get('/api/v1/driver/dashboard').set('Authorization', `Bearer ${token('USER')}`).expect(403);
-      prisma.driverProfile.findUnique.mockResolvedValue({ isOnline: true, driverOffers: [] });
+      prisma.driverProfile.findUnique.mockResolvedValue({ isOnline: true, verificationStatus: 'APPROVED', driverOffers: [] });
       const res = await request(http).get('/api/v1/driver/dashboard').set('Authorization', `Bearer ${token('DRIVER', 'drv1')}`).expect(200);
-      expect(res.body).toEqual({ isOnline: true, requests: [] });
+      expect(res.body).toMatchObject({ isOnline: true, requests: [] });
       expect(prisma.driverProfile.findUnique.mock.calls[0][0].where).toEqual({ accountId: 'drv1' });
     });
 

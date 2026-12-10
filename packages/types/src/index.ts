@@ -455,5 +455,7 @@ export interface ApiTrackingLocation {
     lng: number;
     heading?: number;
     speed?: number;
-    recordedAt?: string;
+    accuracy?: number;
+    /** When the driver's device reported this position (ISO-8601). */
+    timestamp?: string;
 }

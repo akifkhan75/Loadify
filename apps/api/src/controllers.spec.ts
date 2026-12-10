@@ -100,10 +100,12 @@ describe('thin controllers pass the authenticated identity, never a client-suppl
   });
 
   it('driver: DRIVER-only, uses the JWT identity', async () => {
-    const s = mock('getDashboard', 'listMyJobs', 'listOpenOffers');
+    const s = mock('getDashboard', 'listMyJobs', 'listOpenOffers', 'setOnline');
     const c = new DriverController(s);
     await c.getDashboard({ id: 'drv' });
     expect(s.getDashboard).toHaveBeenCalledWith('drv');
+    await c.setStatus({ id: 'drv' }, { isOnline: true });
+    expect(s.setOnline).toHaveBeenCalledWith('drv', true);
     await c.listJobs({ id: 'drv' });
     expect(s.listMyJobs).toHaveBeenCalledWith('drv');
     await c.listOffers({ id: 'drv' });

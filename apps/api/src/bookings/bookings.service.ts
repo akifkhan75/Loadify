@@ -60,7 +60,7 @@ export class BookingsService {
   async transition(bookingId: string, accountId: string, role: Role, newStatus: ShipmentStatus, reason?: string) {
     const booking = await this.prisma.shipment.findUnique({
       where: { id: bookingId },
-      include: { user: true, driver: true, proofOfDelivery: true }
+      include: { user: true, driver: true, proofOfDelivery: true, proofOfPickup: true }
     });
 
     if (!booking) throw new NotFoundException('Booking not found');
@@ -81,6 +81,11 @@ export class BookingsService {
     }
     if (!rule.allowedRoles.includes(role)) {
       throw new ForbiddenException(`Role ${role} is not authorized to transition to ${newStatus}`);
+    }
+
+    // Leaving the pickup requires the verified pickup handover (the customer's code, or none for legacy jobs)
+    if (newStatus === ShipmentStatus.IN_TRANSIT && !booking.proofOfPickup) {
+      throw new BadRequestException('Proof of pickup must be submitted before the shipment can go in transit');
     }
 
     // DELIVERED requires proof-of-delivery to exist

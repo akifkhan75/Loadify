@@ -160,6 +160,11 @@ export class LoadifyApiClient {
         const res = await this.client.get('/v1/driver/dashboard');
         return res.data;
     }
+    /** Only approved drivers may go online; the server refuses otherwise. */
+    async setDriverOnline(isOnline) {
+        const res = await this.client.patch('/v1/driver/status', { isOnline });
+        return res.data;
+    }
     /** `amount` is integer minor units. `proposedSchedule` is an ISO-8601 instant. */
     async driverCounterOffer(offerId, amount, terms, proposedSchedule) {
         const res = await this.client.post(`/v1/offers/${offerId}/driver-counter`, { amount, terms, proposedSchedule });

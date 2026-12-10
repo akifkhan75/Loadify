@@ -115,8 +115,16 @@ describe('BookingsService', () => {
       expect(result.status).toBe(ShipmentStatus.LOADING);
     });
 
-    it('should allow LOADING → IN_TRANSIT', async () => {
-      const loading = { ...baseShipment, status: ShipmentStatus.LOADING };
+    it('refuses LOADING → IN_TRANSIT until the pickup handover has been verified', async () => {
+      prisma.shipment.findUnique.mockResolvedValue({ ...baseShipment, status: ShipmentStatus.LOADING, proofOfPickup: null });
+      await expect(
+        service.transition('ship-1', 'acc-driver-1', Role.DRIVER, ShipmentStatus.IN_TRANSIT),
+      ).rejects.toThrow('Proof of pickup must be submitted');
+      expect(txMock.shipment.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('should allow LOADING → IN_TRANSIT once proof of pickup exists', async () => {
+      const loading = { ...baseShipment, status: ShipmentStatus.LOADING, proofOfPickup: { id: 'pop-1' } };
       prisma.shipment.findUnique.mockResolvedValue(loading);
       txMock.shipment.findUniqueOrThrow.mockResolvedValue({ ...loading, status: ShipmentStatus.IN_TRANSIT });
       txMock.shipmentEvent.create.mockResolvedValue({});

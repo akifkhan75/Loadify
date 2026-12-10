@@ -221,8 +221,14 @@ export class LoadifyApiClient {
     return res.data;
   }
 
-  async getDriverDashboard(): Promise<{ isOnline: boolean }> {
-    const res = await this.client.get<{ isOnline: boolean }>('/v1/driver/dashboard');
+  async getDriverDashboard(): Promise<{ isOnline: boolean; verificationStatus: string | null }> {
+    const res = await this.client.get<{ isOnline: boolean; verificationStatus: string | null }>('/v1/driver/dashboard');
+    return res.data;
+  }
+
+  /** Only approved drivers may go online; the server refuses otherwise. */
+  async setDriverOnline(isOnline: boolean): Promise<{ isOnline: boolean }> {
+    const res = await this.client.patch<{ isOnline: boolean }>('/v1/driver/status', { isOnline });
     return res.data;
   }
 

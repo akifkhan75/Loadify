@@ -33,6 +33,7 @@ import { ProofOfDeliveryDto, ProofOfPickupDto } from './tracking/dto/proof.dto.j
 import { ParseBookingDto } from './ai/dto/ai.dto.js';
 import { CreateCountryDto, UpdateCountryDto } from './countries/dto/country.dto.js';
 import { CreateServiceAreaDto } from './service-areas/dto/service-area.dto.js';
+import { SetOnlineDto } from './driver/dto/driver.dto.js';
 import { CreateRecurringTemplateDto, UploadShipmentsCsvDto } from './business/dto/business.dto.js';
 import { SendMessageDto } from './chat/dto/chat.dto.js';
 import { isIanaTimezone } from './common/validation/iana-timezone.js';
@@ -281,6 +282,14 @@ describe('small body DTOs', () => {
     await ok(SendMessageDto, { text: 'hi' });
     await bad(SendMessageDto, { text: 'x'.repeat(2001) });
     await bad(SendMessageDto, { text: 42 });
+  });
+
+  it('SetOnlineDto requires a real boolean', async () => {
+    await ok(SetOnlineDto, { isOnline: true });
+    await ok(SetOnlineDto, { isOnline: false });
+    await bad(SetOnlineDto, {});
+    await bad(SetOnlineDto, { isOnline: 'true' });
+    await bad(SetOnlineDto, { isOnline: 1 });
   });
 
   it('CreateServiceAreaDto', async () => {

@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import { OfferStatus, ShipmentStatus } from '@prisma/client';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { OfferStatus, ShipmentStatus, VerificationStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LIVE_TRACKING_STATUSES } from '../tracking/tracking.service.js';
 
@@ -15,7 +15,22 @@ export class DriverService {
       where: { accountId: driverId },
       include: { driverOffers: true }
     });
-    return { isOnline: driver?.isOnline || false, requests: driver?.driverOffers || [] };
+    return {
+      isOnline: driver?.isOnline || false,
+      verificationStatus: driver?.verificationStatus ?? null,
+      requests: driver?.driverOffers || [],
+    };
+  }
+
+  /** Drivers only receive offers while online, and only approved drivers may go online. */
+  async setOnline(accountId: string, isOnline: boolean) {
+    const driver = await this.prisma.driverProfile.findUnique({ where: { accountId } });
+    if (!driver) throw new NotFoundException('Driver profile not found');
+    if (isOnline && driver.verificationStatus !== VerificationStatus.APPROVED) {
+      throw new ForbiddenException('Your account must be approved before you can go online');
+    }
+    await this.prisma.driverProfile.update({ where: { id: driver.id }, data: { isOnline } });
+    return { isOnline };
   }
 
   /**

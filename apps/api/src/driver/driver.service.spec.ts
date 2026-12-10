@@ -1,3 +1,4 @@
+import { NotFoundException } from '@nestjs/common';
 import { DriverService } from './driver.service.js';
 
 describe('DriverService', () => {
@@ -6,7 +7,7 @@ describe('DriverService', () => {
 
   beforeEach(() => {
     prisma = {
-      driverProfile: { findUnique: vi.fn().mockResolvedValue({ id: 'dp1', isOnline: true, driverOffers: [{ id: 'o1' }] }) },
+      driverProfile: { findUnique: vi.fn().mockResolvedValue({ id: 'dp1', isOnline: true, verificationStatus: 'APPROVED', driverOffers: [{ id: 'o1' }] }), update: vi.fn().mockResolvedValue({}) },
       shipment: { findMany: vi.fn().mockResolvedValue([]) },
       offer: { findMany: vi.fn().mockResolvedValue([]) },
     };
@@ -15,13 +16,35 @@ describe('DriverService', () => {
 
   describe('getDashboard', () => {
     it('returns online state and offers for the driver account', async () => {
-      expect(await service.getDashboard('acc1')).toEqual({ isOnline: true, requests: [{ id: 'o1' }] });
+      expect(await service.getDashboard('acc1')).toEqual({ isOnline: true, verificationStatus: 'APPROVED', requests: [{ id: 'o1' }] });
       expect(prisma.driverProfile.findUnique.mock.calls[0][0].where).toEqual({ accountId: 'acc1' });
     });
 
     it('returns an offline empty dashboard when the profile is missing', async () => {
       prisma.driverProfile.findUnique.mockResolvedValue(null);
-      expect(await service.getDashboard('acc1')).toEqual({ isOnline: false, requests: [] });
+      expect(await service.getDashboard('acc1')).toEqual({ isOnline: false, verificationStatus: null, requests: [] });
+    });
+  });
+
+  describe('setOnline', () => {
+    it('lets an approved driver go online and offline', async () => {
+      expect(await service.setOnline('acc1', true)).toEqual({ isOnline: true });
+      expect(prisma.driverProfile.update).toHaveBeenCalledWith({ where: { id: 'dp1' }, data: { isOnline: true } });
+      expect(await service.setOnline('acc1', false)).toEqual({ isOnline: false });
+      expect(prisma.driverProfile.update).toHaveBeenLastCalledWith({ where: { id: 'dp1' }, data: { isOnline: false } });
+    });
+
+    it.each(['PENDING', 'REJECTED', 'EXPIRED'])('will not put a %s driver online (offers go only to approved drivers)', async (status) => {
+      prisma.driverProfile.findUnique.mockResolvedValue({ id: 'dp1', verificationStatus: status });
+      await expect(service.setOnline('acc1', true)).rejects.toThrow('must be approved');
+      expect(prisma.driverProfile.update).not.toHaveBeenCalled();
+    });
+
+    it('always lets any driver go offline, and 404s without a driver profile', async () => {
+      prisma.driverProfile.findUnique.mockResolvedValue({ id: 'dp1', verificationStatus: 'PENDING' });
+      await expect(service.setOnline('acc1', false)).resolves.toEqual({ isOnline: false });
+      prisma.driverProfile.findUnique.mockResolvedValue(null);
+      await expect(service.setOnline('acc1', true)).rejects.toThrow(NotFoundException);
     });
   });
 
