@@ -7,6 +7,7 @@ import { useAppDispatch, useAppSelector } from '../../store/hooks.ts';
 import {
     setPickupAddress, setDropoffAddress, setPin, setWeightKg, setDescription, clearError, resetBooking,
     submitBooking, refreshJourney, acceptOffer, restoreJourney, submitReview,
+    setVehicleCategory, loadCategories, fillFromPrompt,
 } from '../../store/slices/bookingSlice.ts';
 import {
     journeyPhase, liveOffers, validateDraft, statusKey, codeToShow,
@@ -27,18 +28,19 @@ const UserHome: React.FC<{ navigation: any }> = ({ navigation }) => {
     const { theme } = useTheme();
     const dispatch = useAppDispatch();
     const { account } = useAppSelector(state => state.auth);
-    const { draft, shipment, offers, handoverCodes, driverLocation, submitting, accepting, pendingShipmentId, reviewSubmitted, restoring, error } =
+    const { draft, shipment, offers, handoverCodes, driverLocation, submitting, accepting, pendingShipmentId, reviewSubmitted, restoring, error, categories, parsing } =
         useAppSelector(state => state.booking);
 
     const [placing, setPlacing] = useState<Which>('pickup');
     const [isChatOpen, setIsChatOpen] = useState(false);
+    const [prompt, setPrompt] = useState('');
 
     const phase = journeyPhase(shipment, offers);
     const shipmentId = shipment?.id ?? null;
     const polling = !!shipmentId && !isFinished(shipment!.status);
 
     // Resume whatever is in progress on the server (app restart, new device).
-    useEffect(() => { dispatch(restoreJourney()); }, [dispatch]);
+    useEffect(() => { dispatch(restoreJourney()); dispatch(loadCategories()); }, [dispatch]);
 
     usePolling(
         () => dispatch(refreshJourney(shipmentId!)),
@@ -68,9 +70,36 @@ const UserHome: React.FC<{ navigation: any }> = ({ navigation }) => {
                 </PinChoice>
             </PinRow>
             <PanelSubtitle>{t(placing === 'pickup' ? 'tap_map_pickup' : 'tap_map_dropoff')}</PanelSubtitle>
+            <LocationInput
+                value={prompt}
+                onChangeText={setPrompt}
+                multiline
+                maxLength={500}
+                placeholder={t('ai_prompt_placeholder')}
+            />
+            <PanelSubtitle>{t('ai_prompt_hint')}</PanelSubtitle>
+            <SecondaryButton disabled={parsing || prompt.trim().length < 10} onPress={() => dispatch(fillFromPrompt(prompt))}>
+                {parsing ? <ActivityIndicator /> : <SecondaryButtonText>{t('fill_from_prompt')}</SecondaryButtonText>}
+            </SecondaryButton>
             <LocationInput value={draft.pickupAddress} onChangeText={(v: string) => dispatch(setPickupAddress(v))} placeholder={t('pickup_address_optional')} />
             <LocationInput value={draft.dropoffAddress} onChangeText={(v: string) => dispatch(setDropoffAddress(v))} placeholder={t('dropoff_address_optional')} />
             <LocationInput value={draft.weightKg} onChangeText={(v: string) => dispatch(setWeightKg(v))} keyboardType="numeric" placeholder={t('cargo_weight_placeholder')} />
+            {categories.length > 0 ? (
+                <View>
+                    <PanelSubTitle>{t('vehicle_type')}</PanelSubTitle>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                        <VehicleCard isSelected={draft.vehicleCategoryId === null} onPress={() => dispatch(setVehicleCategory(null))}>
+                            <VehicleName isSelected={draft.vehicleCategoryId === null}>{t('any_vehicle')}</VehicleName>
+                        </VehicleCard>
+                        {categories.map(c => (
+                            <VehicleCard key={c.id} isSelected={draft.vehicleCategoryId === c.id} onPress={() => dispatch(setVehicleCategory(c.id))}>
+                                <VehicleName isSelected={draft.vehicleCategoryId === c.id}>{c.name}</VehicleName>
+                                <EtaText>{t('vehicle_capacity_kg', c.maxPayloadCapacity.toLocaleString())}</EtaText>
+                            </VehicleCard>
+                        ))}
+                    </ScrollView>
+                </View>
+            ) : null}
             <LocationInput value={draft.description} onChangeText={(v: string) => dispatch(setDescription(v))} placeholder={t('cargo_description_placeholder')} />
             {Object.values(errors).length > 0 && (draft.pickupPin || draft.dropoffPin || draft.weightKg) ? (
                 <ErrorText>{t(Object.values(errors)[0] as string)}</ErrorText>

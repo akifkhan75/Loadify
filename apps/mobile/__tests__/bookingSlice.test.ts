@@ -11,11 +11,15 @@ jest.mock('../services/api.ts', () => ({
   getHandoverCodes: jest.fn(),
   getLatestLocation: jest.fn(),
   createReview: jest.fn(),
+  getVehicleCategories: jest.fn(),
+  parseBookingPrompt: jest.fn(),
 }));
 
 import * as api from '../services/api.ts';
 import reducer, {
   acceptOffer,
+  fillFromPrompt,
+  loadCategories,
   messageOf,
   refreshJourney,
   resetBooking,
@@ -24,6 +28,7 @@ import reducer, {
   setDropoffAddress,
   setPickupAddress,
   setPin,
+  setVehicleCategory,
   setWeightKg,
   submitBooking,
   submitReview,
@@ -72,7 +77,7 @@ describe('draft editing', () => {
     s.dispatch(setWeightKg('50'));
     s.dispatch(setDescription('boxes'));
     expect(s.getState().booking.draft).toEqual({
-      pickupAddress: 'Plot 4', dropoffAddress: 'SITE', pickupPin: { lat: 1, lng: 2 }, dropoffPin: { lat: 3, lng: 4 }, weightKg: '50', description: 'boxes',
+      pickupAddress: 'Plot 4', dropoffAddress: 'SITE', pickupPin: { lat: 1, lng: 2 }, dropoffPin: { lat: 3, lng: 4 }, weightKg: '50', description: 'boxes', vehicleCategoryId: null,
     });
   });
 
@@ -80,7 +85,7 @@ describe('draft editing', () => {
     const s = makeStore();
     s.dispatch({ type: submitBooking.rejected.type, payload: { message: 'x', shipmentId: 'old' }, meta: { arg: undefined }, error: {} });
     expect(s.getState().booking.pendingShipmentId).toBe('old');
-    for (const edit of [setPickupAddress('a'), setDropoffAddress('b'), setPin({ which: 'pickup', pin: { lat: 1, lng: 1 } }), setWeightKg('9'), setDescription('d')]) {
+    for (const edit of [setPickupAddress('a'), setDropoffAddress('b'), setPin({ which: 'pickup', pin: { lat: 1, lng: 1 } }), setWeightKg('9'), setDescription('d'), setVehicleCategory('c')]) {
       s.dispatch({ type: submitBooking.rejected.type, payload: { message: 'x', shipmentId: 'old' }, meta: { arg: undefined }, error: {} });
       s.dispatch(edit);
       expect(s.getState().booking.pendingShipmentId).toBeNull();
@@ -353,5 +358,87 @@ describe('resetBooking', () => {
     expect(st.shipment).toBeNull();
     expect(st.draft.weightKg).toBe('');
     expect(st.error).toBeNull();
+  });
+});
+
+describe('vehicle type and AI prompt', () => {
+  beforeEach(() => Object.values(m).forEach((fn) => typeof fn?.mockReset === 'function' && fn.mockReset()));
+
+  it('loads categories, and an outage just means "any vehicle" rather than an error', async () => {
+    m.getVehicleCategories.mockResolvedValue([{ id: 'c1', name: 'Shehzore', minPayloadCapacity: 0, maxPayloadCapacity: 3000 }]);
+    const s = makeStore();
+    await s.dispatch(loadCategories());
+    expect(s.getState().booking.categories).toHaveLength(1);
+    m.getVehicleCategories.mockRejectedValue(new Error('down'));
+    await s.dispatch(loadCategories());
+    expect(s.getState().booking.categories).toEqual([]);
+    expect(s.getState().booking.error).toBeNull();
+  });
+
+  it('sends the chosen category when creating the shipment, and nothing when none is chosen', async () => {
+    m.createShipment.mockResolvedValue({ id: 's1' });
+    m.requestQuote.mockResolvedValue({});
+    m.confirmShipment.mockResolvedValue({});
+    m.getMyShipment.mockResolvedValue(shipment());
+    const fill = (s: ReturnType<typeof makeStore>) => {
+      s.dispatch(setPin({ which: 'pickup', pin: { lat: 1, lng: 2 } }));
+      s.dispatch(setPin({ which: 'dropoff', pin: { lat: 3, lng: 4 } }));
+      s.dispatch(setWeightKg('500'));
+    };
+    const a = makeStore(); fill(a); a.dispatch(setVehicleCategory('c1'));
+    await a.dispatch(submitBooking());
+    expect(m.createShipment.mock.calls[0][0]).toMatchObject({ vehicleCategoryId: 'c1' });
+    const b = makeStore(); fill(b);
+    await b.dispatch(submitBooking());
+    expect(m.createShipment.mock.calls[1][0]).not.toHaveProperty('vehicleCategoryId');
+  });
+
+  it('changing the category after a failed attempt starts a fresh shipment rather than resuming a stale one', async () => {
+    const s = makeStore();
+    s.dispatch(setPin({ which: 'pickup', pin: { lat: 1, lng: 2 } }));
+    s.dispatch(setPin({ which: 'dropoff', pin: { lat: 3, lng: 4 } }));
+    s.dispatch(setWeightKg('500'));
+    m.createShipment.mockResolvedValue({ id: 'stale' });
+    m.requestQuote.mockRejectedValue(new Error('x'));
+    await s.dispatch(submitBooking());
+    expect(s.getState().booking.pendingShipmentId).toBe('stale');
+    s.dispatch(setVehicleCategory('c2'));
+    expect(s.getState().booking.pendingShipmentId).toBeNull();
+  });
+
+  it('fills only the pins from a valid parse; never books, prices or touches the other fields', async () => {
+    m.parseBookingPrompt.mockResolvedValue({ pickupLat: 31.5, pickupLng: 74.3, dropoffLat: 24.8, dropoffLng: 67, cargoType: 'GENERAL', serviceLevel: 'STANDARD' });
+    const s = makeStore();
+    s.dispatch(setWeightKg('250'));
+    await s.dispatch(fillFromPrompt('  Move furniture from Lahore to Karachi '));
+    expect(m.parseBookingPrompt).toHaveBeenCalledWith('Move furniture from Lahore to Karachi');
+    const b = s.getState().booking;
+    expect(b.draft.pickupPin).toEqual({ lat: 31.5, lng: 74.3 });
+    expect(b.draft.dropoffPin).toEqual({ lat: 24.8, lng: 67 });
+    expect(b.draft.weightKg).toBe('250');
+    expect(b.parsing).toBe(false);
+    expect(m.createShipment).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['not an object', 'nope'],
+    ['missing drop-off', { pickupLat: 1, pickupLng: 2 }],
+    ['string coordinates', { pickupLat: '1', pickupLng: '2', dropoffLat: '3', dropoffLng: '4' }],
+    ['out of range', { pickupLat: 95, pickupLng: 2, dropoffLat: 3, dropoffLng: 4 }],
+    ['NaN', { pickupLat: NaN, pickupLng: 2, dropoffLat: 3, dropoffLng: 4 }],
+  ])('rejects untrusted AI output (%s) and leaves the pins alone', async (_n, payload) => {
+    m.parseBookingPrompt.mockResolvedValue(payload);
+    const s = makeStore();
+    await s.dispatch(fillFromPrompt('Lahore to Karachi please'));
+    expect(s.getState().booking.draft.pickupPin).toBeNull();
+    expect(s.getState().booking.error).toBe('ai_parse_failed');
+  });
+
+  it('shows the server\'s reason when parsing is refused', async () => {
+    m.parseBookingPrompt.mockRejectedValue({ response: { data: { message: 'Ambiguous locations.' } } });
+    const s = makeStore();
+    await s.dispatch(fillFromPrompt('somewhere to elsewhere'));
+    expect(s.getState().booking.error).toBe('Ambiguous locations.');
+    expect(s.getState().booking.parsing).toBe(false);
   });
 });

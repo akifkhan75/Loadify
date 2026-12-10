@@ -1,10 +1,12 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import type { ApiCustomerShipment, ApiHandoverCodes, ApiShipmentOffer, ApiTrackingLocation } from '@loadify/types';
+import type { ApiCustomerShipment, ApiHandoverCodes, ApiShipmentOffer, ApiTrackingLocation, ApiVehicleCategory } from '@loadify/types';
 import {
   createShipment,
   requestQuote,
   confirmShipment,
   getMyShipments,
+  getVehicleCategories,
+  parseBookingPrompt,
   getMyShipment,
   getShipmentOffers,
   userAcceptOffer,
@@ -19,6 +21,7 @@ import {
   emptyDraft,
   LIVE_STATUSES,
   pickActiveShipment,
+  pinsFromParsed,
   validateDraft,
 } from '../../services/journey.ts';
 
@@ -34,6 +37,9 @@ export interface BookingState {
   accepting: string | null;
   restoring: boolean;
   reviewSubmitted: boolean;
+  categories: ApiVehicleCategory[];
+  /** True while the AI parser is working on the customer's sentence. */
+  parsing: boolean;
   error: string | null;
 }
 
@@ -48,6 +54,8 @@ const initialState: BookingState = {
   accepting: null,
   restoring: false,
   reviewSubmitted: false,
+  categories: [],
+  parsing: false,
   error: null,
 };
 
@@ -142,6 +150,29 @@ export const restoreJourney = createAsyncThunk<void, void, { rejectValue: string
   },
 );
 
+/** Vehicle types the customer can pick from. Failing to load them just hides the choice ("any vehicle"). */
+export const loadCategories = createAsyncThunk<ApiVehicleCategory[]>('booking/categories', async () => {
+  try {
+    return await getVehicleCategories();
+  } catch {
+    return [];
+  }
+});
+
+/** Turns a typed or dictated sentence into pins. It only pre-fills the form; the customer still confirms. */
+export const fillFromPrompt = createAsyncThunk<{ pickup: Pin; dropoff: Pin }, string, { rejectValue: string }>(
+  'booking/fillFromPrompt',
+  async (prompt, { rejectWithValue }) => {
+    try {
+      const pins = pinsFromParsed(await parseBookingPrompt(prompt.trim()));
+      if (!pins) return rejectWithValue('ai_parse_failed');
+      return pins;
+    } catch (error: any) {
+      return rejectWithValue(messageOf(error, 'ai_parse_failed'));
+    }
+  },
+);
+
 export const submitReview = createAsyncThunk<
   void,
   { rating: number; comment?: string },
@@ -168,6 +199,7 @@ const bookingSlice = createSlice({
       else s.draft.dropoffPin = a.payload.pin;
       s.pendingShipmentId = null;
     },
+    setVehicleCategory: (s, a: PayloadAction<string | null>) => { s.draft.vehicleCategoryId = a.payload; s.pendingShipmentId = null; },
     setWeightKg: (s, a: PayloadAction<string>) => { s.draft.weightKg = a.payload; s.pendingShipmentId = null; },
     setDescription: (s, a: PayloadAction<string>) => { s.draft.description = a.payload; s.pendingShipmentId = null; },
     clearError: (s) => { s.error = null; },
@@ -201,6 +233,15 @@ const bookingSlice = createSlice({
       .addCase(restoreJourney.pending, (s) => { s.restoring = true; })
       .addCase(restoreJourney.fulfilled, (s) => { s.restoring = false; })
       .addCase(restoreJourney.rejected, (s, a) => { s.restoring = false; s.error = a.payload ?? null; })
+      .addCase(loadCategories.fulfilled, (s, a) => { s.categories = a.payload; })
+      .addCase(fillFromPrompt.pending, (s) => { s.parsing = true; s.error = null; })
+      .addCase(fillFromPrompt.fulfilled, (s, a) => {
+        s.parsing = false;
+        s.draft.pickupPin = a.payload.pickup;
+        s.draft.dropoffPin = a.payload.dropoff;
+        s.pendingShipmentId = null;
+      })
+      .addCase(fillFromPrompt.rejected, (s, a) => { s.parsing = false; s.error = a.payload ?? 'ai_parse_failed'; })
       .addCase(submitReview.fulfilled, (s) => { s.reviewSubmitted = true; })
       .addCase(submitReview.rejected, (s, a) => { s.error = a.payload ?? 'Could not submit your review'; });
   },
@@ -212,6 +253,7 @@ export const {
   setPin,
   setWeightKg,
   setDescription,
+  setVehicleCategory,
   clearError,
   resetBooking,
 } = bookingSlice.actions;

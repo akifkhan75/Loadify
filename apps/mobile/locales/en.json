@@ -323,5 +323,12 @@
   "recent_deliveries": "Recent deliveries",
   "no_recent_deliveries": "Completed jobs will appear here.",
   "offer_valid_for_driver": "Respond before {0}",
-  "chat_send_failed": "Could not send message."
+  "chat_send_failed": "Could not send message.",
+  "ai_prompt_placeholder": "Describe the trip, e.g. “Move furniture from Lahore to Karachi”",
+  "ai_prompt_hint": "Tap the microphone on your keyboard to dictate. We only pre-fill the map pins; you confirm everything.",
+  "fill_from_prompt": "Fill pins from description",
+  "ai_parse_failed": "We couldn't work out the locations. Please set the pins on the map.",
+  "vehicle_type": "Vehicle type",
+  "any_vehicle": "Any suitable vehicle",
+  "vehicle_capacity_kg": "up to {0} kg"
 }

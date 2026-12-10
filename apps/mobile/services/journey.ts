@@ -83,6 +83,8 @@ export interface BookingDraft {
   /** Kept as text because it comes from an input field. */
   weightKg: string;
   description: string;
+  /** null = any vehicle that can carry the cargo. */
+  vehicleCategoryId: string | null;
 }
 
 export const emptyDraft = (): BookingDraft => ({
@@ -92,6 +94,7 @@ export const emptyDraft = (): BookingDraft => ({
   dropoffPin: null,
   weightKg: '',
   description: '',
+  vehicleCategoryId: null,
 });
 
 export type DraftErrors = Partial<Record<'pickup' | 'dropoff' | 'weight', string>>;
@@ -121,6 +124,7 @@ export function draftToInput(draft: BookingDraft): CreateShipmentInput {
     ...(pickupAddress ? { pickupAddress } : {}),
     ...(dropoffAddress ? { dropoffAddress } : {}),
     cargo: { weight: Number(draft.weightKg), cargoType: 'GENERAL', ...(description ? { description } : {}) },
+    ...(draft.vehicleCategoryId ? { vehicleCategoryId: draft.vehicleCategoryId } : {}),
   };
 }
 
@@ -133,4 +137,21 @@ export function codeToShow(
   if (codes.pickupCode) return { kind: 'pickup', code: codes.pickupCode };
   if (codes.deliveryCode) return { kind: 'delivery', code: codes.deliveryCode };
   return null;
+}
+
+/**
+ * AI output is untrusted: accept it only when it is a plausible pair of coordinates, and use it just to pre-fill
+ * the pins. The customer reviews and confirms; nothing here books, prices or pays.
+ */
+export function pinsFromParsed(parsed: unknown): { pickup: Pin; dropoff: Pin } | null {
+  if (!parsed || typeof parsed !== 'object') return null;
+  const p = parsed as Record<string, unknown>;
+  const pin = (lat: unknown, lng: unknown): Pin | null =>
+    typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(lat) && Number.isFinite(lng) &&
+    Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+      ? { lat, lng }
+      : null;
+  const pickup = pin(p.pickupLat, p.pickupLng);
+  const dropoff = pin(p.dropoffLat, p.dropoffLng);
+  return pickup && dropoff ? { pickup, dropoff } : null;
 }

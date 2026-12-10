@@ -365,6 +365,25 @@ export interface CreateShipmentInput {
     /** ISO-8601 instant (UTC). Omit for "now". */
     pickupTime?: string;
     cargo?: { weight: number; cargoType?: 'GENERAL' | 'FRAGILE' | 'HAZARDOUS' | 'TEMPERATURE_CONTROLLED'; description?: string };
+    /** Preferred vehicle class from `getVehicleCategories()`. */
+    vehicleCategoryId?: string;
+}
+
+export interface ApiVehicleCategory {
+    id: string;
+    name: string;
+    minPayloadCapacity: number;
+    maxPayloadCapacity: number;
+}
+
+/** What the AI parser may suggest. Untrusted: coordinates only pre-fill the form, the customer confirms. */
+export interface ApiParsedBooking {
+    pickupLat: number;
+    pickupLng: number;
+    dropoffLat: number;
+    dropoffLng: number;
+    cargoType: string;
+    serviceLevel: string;
 }
 
 export interface ApiHandoverCodes {

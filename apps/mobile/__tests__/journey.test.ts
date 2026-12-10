@@ -157,3 +157,20 @@ describe('codeToShow', () => {
     expect(codeToShow(s, null)).toBeNull();
   });
 });
+
+describe('pinsFromParsed (AI output is untrusted)', () => {
+  const { pinsFromParsed } = require('../services/journey.ts');
+  it('accepts plausible coordinate pairs only', () => {
+    expect(pinsFromParsed({ pickupLat: 1, pickupLng: 2, dropoffLat: 3, dropoffLng: 4 })).toEqual({ pickup: { lat: 1, lng: 2 }, dropoff: { lat: 3, lng: 4 } });
+    expect(pinsFromParsed(null)).toBeNull();
+    expect(pinsFromParsed({ pickupLat: 1, pickupLng: 2 })).toBeNull();
+    expect(pinsFromParsed({ pickupLat: 0, pickupLng: 181, dropoffLat: 3, dropoffLng: 4 })).toBeNull();
+    expect(pinsFromParsed({ pickupLat: Infinity, pickupLng: 2, dropoffLat: 3, dropoffLng: 4 })).toBeNull();
+  });
+
+  it('carries the chosen vehicle type into the create request', () => {
+    const d = { ...emptyDraft(), pickupPin: { lat: 1, lng: 2 }, dropoffPin: { lat: 3, lng: 4 }, weightKg: '10', vehicleCategoryId: 'c1' };
+    expect(draftToInput(d).vehicleCategoryId).toBe('c1');
+    expect(draftToInput({ ...d, vehicleCategoryId: null })).not.toHaveProperty('vehicleCategoryId');
+  });
+});

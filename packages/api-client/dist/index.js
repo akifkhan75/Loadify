@@ -108,6 +108,10 @@ export class LoadifyApiClient {
         const res = await this.client.post('/v1/shipments', payload);
         return res.data;
     }
+    async getVehicleCategories() {
+        const res = await this.client.get('/v1/shipments/vehicle-categories');
+        return res.data;
+    }
     /** The caller's own shipments, newest first. */
     async getMyShipments() {
         const res = await this.client.get('/v1/shipments');

@@ -30,6 +30,8 @@ import {
   ApiDriverOpenOffer,
   ApiChatMessage,
   ApiVerificationDocument,
+  ApiVehicleCategory,
+  ApiParsedBooking,
   CreateShipmentInput,
 } from '@loadify/types';
 
@@ -160,6 +162,11 @@ export class LoadifyApiClient {
 
   async createShipment(payload: CreateShipmentInput): Promise<ApiShipment> {
     const res = await this.client.post<ApiShipment>('/v1/shipments', payload);
+    return res.data;
+  }
+
+  async getVehicleCategories(): Promise<ApiVehicleCategory[]> {
+    const res = await this.client.get<ApiVehicleCategory[]>('/v1/shipments/vehicle-categories');
     return res.data;
   }
 
@@ -330,8 +337,8 @@ export class LoadifyApiClient {
   // AI Assistant API
   // ==========================================
 
-  async parseBookingPrompt(prompt: string): Promise<any> {
-    const res = await this.client.post('/v1/ai/parse-booking', { prompt });
+  async parseBookingPrompt(prompt: string): Promise<ApiParsedBooking> {
+    const res = await this.client.post<ApiParsedBooking>('/v1/ai/parse-booking', { prompt });
     return res.data;
   }
 

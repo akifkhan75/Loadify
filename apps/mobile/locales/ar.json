@@ -323,5 +323,12 @@
   "recent_deliveries": "التسليمات الأخيرة",
   "no_recent_deliveries": "ستظهر المهام المكتملة هنا.",
   "offer_valid_for_driver": "ردّ قبل {0}",
-  "chat_send_failed": "تعذر إرسال الرسالة."
+  "chat_send_failed": "تعذر إرسال الرسالة.",
+  "ai_prompt_placeholder": "صف الرحلة، مثلاً «نقل أثاث من لاهور إلى كراتشي»",
+  "ai_prompt_hint": "اضغط على ميكروفون لوحة المفاتيح للإملاء. نملأ دبابيس الخريطة فقط وأنت تؤكد كل شيء.",
+  "fill_from_prompt": "املأ الدبابيس من الوصف",
+  "ai_parse_failed": "تعذر تحديد المواقع. يرجى وضع الدبابيس على الخريطة.",
+  "vehicle_type": "نوع المركبة",
+  "any_vehicle": "أي مركبة مناسبة",
+  "vehicle_capacity_kg": "حتى {0} كغ"
 }

@@ -68,6 +68,7 @@ export const updateAccount = async (_accountId: string, updates: any): Promise<a
 export const createShipment = client.createShipment.bind(client);
 export const requestQuote = client.requestQuote.bind(client);
 export const confirmShipment = client.confirmShipment.bind(client);
+export const getVehicleCategories = client.getVehicleCategories.bind(client);
 export const getMyShipments = client.getMyShipments.bind(client);
 export const getMyShipment = client.getMyShipment.bind(client);
 export const getShipmentOffers = client.getShipmentOffers.bind(client);

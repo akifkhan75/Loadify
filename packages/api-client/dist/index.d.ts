@@ -1,4 +1,4 @@
-import { AuthResponse, AuthUser, ApiShipment, ApiQuote, ApiOffer, ApiTrackingLocation, ApiOrganization, ApiDashboard, ApiHandoverCodes, ApiOrganizationDetail, ApiRecurringTemplate, ApiImportBatch, ApiImportResult, ImportShipmentRow, ApiCustomerShipment, ApiShipmentOffer, ApiDriverJob, ApiDriverOpenOffer, ApiChatMessage, ApiVerificationDocument, CreateShipmentInput } from '@loadify/types';
+import { AuthResponse, AuthUser, ApiShipment, ApiQuote, ApiOffer, ApiTrackingLocation, ApiOrganization, ApiDashboard, ApiHandoverCodes, ApiOrganizationDetail, ApiRecurringTemplate, ApiImportBatch, ApiImportResult, ImportShipmentRow, ApiCustomerShipment, ApiShipmentOffer, ApiDriverJob, ApiDriverOpenOffer, ApiChatMessage, ApiVerificationDocument, ApiVehicleCategory, ApiParsedBooking, CreateShipmentInput } from '@loadify/types';
 export declare class LoadifyApiClient {
     private client;
     private token;
@@ -32,6 +32,7 @@ export declare class LoadifyApiClient {
         access_token: string;
     }>;
     createShipment(payload: CreateShipmentInput): Promise<ApiShipment>;
+    getVehicleCategories(): Promise<ApiVehicleCategory[]>;
     /** The caller's own shipments, newest first. */
     getMyShipments(): Promise<ApiCustomerShipment[]>;
     getMyShipment(shipmentId: string): Promise<ApiCustomerShipment>;
@@ -100,7 +101,7 @@ export declare class LoadifyApiClient {
     getLedgerBalance(): Promise<{
         balance: number;
     }>;
-    parseBookingPrompt(prompt: string): Promise<any>;
+    parseBookingPrompt(prompt: string): Promise<ApiParsedBooking>;
     createCase(payload: {
         shipmentId?: string;
         type: 'DISPUTE' | 'LOST_CARGO' | 'DAMAGED_CARGO' | 'GENERAL';
