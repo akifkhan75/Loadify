@@ -19,6 +19,7 @@ import { CargoModule } from './cargo/cargo.module.js';
 import { ServiceAreasModule } from './service-areas/service-areas.module.js';
 import { ShipmentsModule } from './shipments/shipments.module.js';
 import { PricingModule } from './pricing/pricing.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 import { OffersModule } from './offers/offers.module.js';
 import { TrackingModule } from './tracking/tracking.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
@@ -87,6 +88,7 @@ import { IdempotencyInterceptor } from './common/interceptors/idempotency.interc
     ServiceAreasModule,
     ShipmentsModule,
     PricingModule,
+    NotificationsModule,
     OffersModule,
     TrackingModule,
     PaymentsModule,

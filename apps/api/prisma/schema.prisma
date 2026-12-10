@@ -99,6 +99,7 @@ model Account {
   vehicles         Vehicle[] @relation("VehicleOwner")
   reviewedVehicles VehicleDocument[] @relation("ReviewedVehicleDocs")
   notifications    Notification[]
+  deviceTokens     DeviceToken[]
   ledgerEntries    LedgerEntry[]
   uploadedBatches  ShipmentImportBatch[]
   createdTemplates RecurringTemplate[]
@@ -522,8 +523,24 @@ model Notification {
   body        String
   data        Json?
   status      OutboxStatus @default(PENDING)
+  readAt      DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  @@index([userId, createdAt])
+}
+
+// A push destination. A token belongs to exactly one account at a time: signing in on a device re-points it.
+model DeviceToken {
+  id         String   @id @default(uuid())
+  accountId  String
+  account    Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  token      String   @unique
+  platform   String   // ios | android | web
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  @@index([accountId])
 }
 
 model LocationEvent {

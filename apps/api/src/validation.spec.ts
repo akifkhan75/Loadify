@@ -34,6 +34,7 @@ import { ParseBookingDto } from './ai/dto/ai.dto.js';
 import { CreateCountryDto, UpdateCountryDto } from './countries/dto/country.dto.js';
 import { CreateServiceAreaDto } from './service-areas/dto/service-area.dto.js';
 import { SetOnlineDto } from './driver/dto/driver.dto.js';
+import { RegisterDeviceDto, UnregisterDeviceDto } from './notifications/dto/notifications.dto.js';
 import { CreateRateCardDto, UpdateRateCardDto } from './pricing/dto/rate-card.dto.js';
 import { CreateRecurringTemplateDto, UploadShipmentsCsvDto } from './business/dto/business.dto.js';
 import { SendMessageDto } from './chat/dto/chat.dto.js';
@@ -312,6 +313,16 @@ describe('small body DTOs', () => {
     await ok(UpdateRateCardDto, { perKmMinor: 5, isActive: false });
     await bad(UpdateRateCardDto, { perKmMinor: 0.5 });
     expect(((await run(UpdateRateCardDto, { perKmMinor: 5, currency: 'USD', countryId: 'x' })) as any).currency).toBeUndefined();
+  });
+
+  it('device registration needs a plausible token and a known platform', async () => {
+    const token = 'fcm-token-abcdefghijklmnop';
+    await ok(RegisterDeviceDto, { token, platform: 'android' });
+    await bad(RegisterDeviceDto, { token: 'short', platform: 'ios' });
+    await bad(RegisterDeviceDto, { token, platform: 'blackberry' });
+    await bad(RegisterDeviceDto, { token: 'x'.repeat(5000), platform: 'web' });
+    await ok(UnregisterDeviceDto, { token });
+    await bad(UnregisterDeviceDto, {});
   });
 
   it('SetOnlineDto requires a real boolean', async () => {

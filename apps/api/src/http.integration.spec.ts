@@ -152,6 +152,20 @@ describe('HTTP integration (real pipeline, mocked Prisma)', () => {
       }
     });
 
+    it('notifications are private to the caller; device tokens validate and re-point to the caller', async () => {
+      await request(http).get('/api/v1/notifications').expect(401);
+      prisma.notification.findMany.mockResolvedValueOnce([{ id: 'n1', title: 't', body: 'b', data: null, readAt: null, createdAt: new Date() }]);
+      prisma.notification.count.mockResolvedValueOnce(1);
+      const res = await request(http).get('/api/v1/notifications').set('Authorization', `Bearer ${token('USER', 'acc-9')}`).expect(200);
+      expect(res.body.unread).toBe(1);
+      expect(prisma.notification.findMany.mock.calls.at(-1)![0].where).toEqual({ userId: 'acc-9' });
+
+      await request(http).post('/api/v1/notifications/devices').set('Authorization', `Bearer ${token()}`).send({ token: 'short', platform: 'ios' }).expect(400);
+      prisma.deviceToken.findMany.mockResolvedValueOnce([]);
+      await request(http).post('/api/v1/notifications/devices').set('Authorization', `Bearer ${token('USER', 'acc-9')}`).send({ token: 'fcm-token-abcdefghijklmnop', platform: 'ios', accountId: 'victim' }).expect(200);
+      expect(prisma.deviceToken.upsert.mock.calls.at(-1)![0].create.accountId).toBe('acc-9');
+    });
+
     it('stops honouring an unexpired access token as soon as its session is revoked', async () => {
       await request(http).get('/api/v1/shipments').set('Authorization', `Bearer ${token()}`).expect(200);
       prisma.session.findFirst.mockResolvedValueOnce(null); // logged out / revoked / refresh-token reuse detected
