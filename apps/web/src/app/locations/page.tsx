@@ -1,223 +1,107 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import type { ApiSavedLocation } from '@loadify/types';
+import { apiClient } from '../../lib/api';
+import { errorMessage } from '../../lib/errors';
+import { emptyLocationDraft, validateLocationDraft } from '../../lib/location-form';
 
-interface SavedFacility {
-  id: string;
-  name: string;
-  city: string;
-  address: string;
-  contactPerson: string;
-  contactPhone: string;
-  isPrimary?: boolean;
-}
+type LoadState =
+  | { kind: 'loading' }
+  | { kind: 'error'; message: string }
+  | { kind: 'ready'; rows: ApiSavedLocation[] };
 
 export default function LocationsPage() {
-  const [showModal, setShowModal] = useState(false);
-  const [locations, setLocations] = useState<SavedFacility[]>([
-    {
-      id: 'LOC-01',
-      name: 'Main Central Distribution Hub',
-      city: 'Lahore',
-      address: 'Plot 18-B, Sundar Industrial Estate',
-      contactPerson: 'Tariq Mehmood (Warehouse Mgr)',
-      contactPhone: '+92 300 4891234',
-      isPrimary: true,
-    },
-    {
-      id: 'LOC-02',
-      name: 'Port Qasim Consolidation Depot',
-      city: 'Karachi',
-      address: 'Berth 4 Access Road, Port Qasim Area',
-      contactPerson: 'Farhan Zaidi (Logistics Lead)',
-      contactPhone: '+92 333 2198765',
-    },
-    {
-      id: 'LOC-03',
-      name: 'Northern Gateway Warehouse',
-      city: 'Islamabad',
-      address: 'Sector I-9/3, Industrial Triangle',
-      contactPerson: 'Malik Sohail',
-      contactPhone: '+92 312 5566778',
-    },
-    {
-      id: 'LOC-04',
-      name: 'Textile Transit Facility',
-      city: 'Faisalabad',
-      address: 'Small Industries Estate, Sargodha Road',
-      contactPerson: 'Kashif Nazir',
-      contactPhone: '+92 345 8899001',
-    },
-  ]);
+  const [state, setState] = useState<LoadState>({ kind: 'loading' });
+  const [draft, setDraft] = useState(emptyLocationDraft());
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
 
-  const [formData, setFormData] = useState({
-    name: '',
-    city: 'Lahore',
-    address: '',
-    contactPerson: '',
-    contactPhone: '',
-  });
+  const load = useCallback(() => {
+    setState({ kind: 'loading' });
+    return apiClient
+      .getSavedLocations()
+      .then((rows) => setState({ kind: 'ready', rows }))
+      .catch((err) => setState({ kind: 'error', message: errorMessage(err, 'Could not load saved locations') }));
+  }, []);
 
-  const handleAddLocation = (e: React.FormEvent) => {
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const add = async (e: React.FormEvent) => {
     e.preventDefault();
-    const newLoc: SavedFacility = {
-      id: `LOC-0${locations.length + 1}`,
-      ...formData,
-    };
-    setLocations([...locations, newLoc]);
-    setShowModal(false);
-    setFormData({
-      name: '',
-      city: 'Lahore',
-      address: '',
-      contactPerson: '',
-      contactPhone: '',
-    });
+    const result = validateLocationDraft(draft);
+    if (!result.ok) {
+      setFormError(result.error);
+      return;
+    }
+    setFormError(null);
+    setBusy('add');
+    try {
+      await apiClient.saveLocation(result.payload);
+      setDraft(emptyLocationDraft());
+      await load();
+    } catch (err) {
+      setFormError(errorMessage(err, 'Could not save this location'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async (id: string) => {
+    setBusy(id);
+    try {
+      await apiClient.deleteSavedLocation(id);
+      await load();
+    } catch (err) {
+      setFormError(errorMessage(err, 'Could not delete this location'));
+    } finally {
+      setBusy(null);
+    }
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
-      {/* Header */}
-      <div className="flex-between" style={{ flexWrap: 'wrap', gap: '1rem' }}>
-        <div>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: 800 }}>Saved Warehouses & Depots</h1>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-            Frequent loading docks and distribution facilities for faster dispatch
-          </p>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+      <div>
+        <h1 style={{ fontSize: '1.75rem', fontWeight: 800 }}>Saved Locations</h1>
+        <p style={{ fontSize: '0.875rem', color: 'var(--text-muted)' }}>Places you ship from or to often (your own list)</p>
+      </div>
+
+      <form className="card" onSubmit={add} aria-label="Add a location" style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+        <input aria-label="Name" className="input" placeholder="Name (e.g. Main warehouse)" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+        <input aria-label="Latitude" className="input" inputMode="decimal" placeholder="Latitude" value={draft.lat} onChange={(e) => setDraft({ ...draft, lat: e.target.value })} />
+        <input aria-label="Longitude" className="input" inputMode="decimal" placeholder="Longitude" value={draft.lng} onChange={(e) => setDraft({ ...draft, lng: e.target.value })} />
+        <input aria-label="Address" className="input" placeholder="Address (optional)" value={draft.address} onChange={(e) => setDraft({ ...draft, address: e.target.value })} style={{ flex: 1, minWidth: 200 }} />
+        <button className="btn btn-primary" type="submit" disabled={busy === 'add'}>{busy === 'add' ? 'Saving…' : 'Add location'}</button>
+        {formError && <div role="alert" data-testid="location-form-error" style={{ color: 'var(--status-danger, #ef4444)', width: '100%' }}>{formError}</div>}
+      </form>
+
+      {state.kind === 'loading' && <div className="card" data-testid="locations-loading" aria-busy="true" style={{ color: 'var(--text-muted)' }}>Loading locations…</div>}
+
+      {state.kind === 'error' && (
+        <div className="card" role="alert" data-testid="locations-error" style={{ borderColor: 'var(--status-danger, #ef4444)' }}>
+          <div style={{ marginBottom: '0.75rem' }}>{state.message}</div>
+          <button className="btn btn-secondary" onClick={load}>Retry</button>
         </div>
-        <button onClick={() => setShowModal(true)} className="btn btn-primary">
-          <span>+</span> Add Facility
-        </button>
-      </div>
+      )}
 
-      {/* Facilities Grid */}
-      <div className="grid-cols-2">
-        {locations.map((loc) => (
-          <div key={loc.id} className="card" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div className="flex-between">
-              <div>
-                <span className="badge badge-info" style={{ fontSize: '0.7rem', marginBottom: '0.35rem' }}>
-                  {loc.city}
-                </span>
-                <h3 style={{ fontSize: '1.15rem', fontWeight: 700 }}>{loc.name}</h3>
-              </div>
-              {loc.isPrimary && (
-                <span className="badge badge-success" style={{ fontSize: '0.7rem' }}>
-                  PRIMARY DEPOT
-                </span>
-              )}
+      {state.kind === 'ready' && state.rows.length === 0 && (
+        <div className="card" data-testid="locations-empty" style={{ color: 'var(--text-muted)' }}>No saved locations yet. Add your first place above.</div>
+      )}
+
+      {state.kind === 'ready' && state.rows.length > 0 && (
+        <div className="grid-cols-3">
+          {state.rows.map((l) => (
+            <div key={l.id} className="card" data-testid="location-card">
+              <div style={{ fontWeight: 700 }}>{l.name}</div>
+              <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>{l.address ?? '—'}</div>
+              <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>{l.lat.toFixed(4)}°, {l.lng.toFixed(4)}°</div>
+              <button className="btn btn-secondary" disabled={busy === l.id} onClick={() => remove(l.id)} style={{ marginTop: '0.75rem' }}>
+                {busy === l.id ? 'Deleting…' : 'Delete'}
+              </button>
             </div>
-
-            <div
-              style={{
-                background: 'rgba(255, 255, 255, 0.02)',
-                border: '1px solid var(--border-color)',
-                borderRadius: '0.5rem',
-                padding: '0.75rem',
-                fontSize: '0.85rem',
-              }}
-            >
-              <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>ADDRESS</div>
-              <div style={{ fontWeight: 500, marginTop: '0.2rem' }}>{loc.address}</div>
-            </div>
-
-            <div className="flex-between" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-              <div>👤 {loc.contactPerson}</div>
-              <div>📞 {loc.contactPhone}</div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Add Modal */}
-      {showModal && (
-        <div className="modal-overlay" onClick={() => setShowModal(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <div className="flex-between" style={{ marginBottom: '1.5rem' }}>
-              <h2 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Add Saved Facility</h2>
-              <button onClick={() => setShowModal(false)} style={{ background: 'none', border: 'none', color: '#FFF', fontSize: '1.25rem', cursor: 'pointer' }}>✕</button>
-            </div>
-
-            <form onSubmit={handleAddLocation}>
-              <div className="form-group">
-                <label className="form-label">Facility / Depot Name</label>
-                <input
-                  type="text"
-                  required
-                  className="form-input"
-                  placeholder="e.g. Rawalpindi Distribution Center"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                />
-              </div>
-
-              <div className="grid-cols-2">
-                <div className="form-group">
-                  <label className="form-label">City</label>
-                  <select
-                    className="form-select"
-                    value={formData.city}
-                    onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                  >
-                    <option value="Lahore">Lahore</option>
-                    <option value="Karachi">Karachi</option>
-                    <option value="Islamabad">Islamabad</option>
-                    <option value="Faisalabad">Faisalabad</option>
-                    <option value="Multan">Multan</option>
-                    <option value="Rawalpindi">Rawalpindi</option>
-                    <option value="Peshawar">Peshawar</option>
-                  </select>
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Street / Industrial Estate</label>
-                  <input
-                    type="text"
-                    required
-                    className="form-input"
-                    placeholder="Sector 3, Plot 22"
-                    value={formData.address}
-                    onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div className="grid-cols-2">
-                <div className="form-group">
-                  <label className="form-label">On-Site Contact Person</label>
-                  <input
-                    type="text"
-                    required
-                    className="form-input"
-                    placeholder="e.g. Asim Raza"
-                    value={formData.contactPerson}
-                    onChange={(e) => setFormData({ ...formData, contactPerson: e.target.value })}
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Phone (+92)</label>
-                  <input
-                    type="text"
-                    required
-                    className="form-input"
-                    placeholder="+92 300 1234567"
-                    value={formData.contactPhone}
-                    onChange={(e) => setFormData({ ...formData, contactPhone: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem' }}>
-                <button type="button" onClick={() => setShowModal(false)} className="btn btn-secondary">
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-primary">
-                  Save Facility
-                </button>
-              </div>
-            </form>
-          </div>
+          ))}
         </div>
       )}
     </div>

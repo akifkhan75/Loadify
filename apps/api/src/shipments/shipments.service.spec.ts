@@ -244,6 +244,29 @@ describe('ShipmentsService', () => {
 
   // ─── confirmShipment ─────────────────────────────────────────
 
+  describe('saved locations', () => {
+    beforeEach(() => {
+      prisma.userProfile.findUnique.mockResolvedValue(mockUserProfile);
+      prisma.savedLocation = { findMany: vi.fn().mockResolvedValue([{ id: 'l1' }]), deleteMany: vi.fn().mockResolvedValue({ count: 1 }) };
+    });
+
+    it("lists only the caller's own places, and nothing for an account without a profile", async () => {
+      expect(await service.listSavedLocations('acc-user-1')).toEqual([{ id: 'l1' }]);
+      expect(prisma.savedLocation.findMany.mock.calls[0][0].where).toEqual({ userId: 'up-1' });
+      prisma.userProfile.findUnique.mockResolvedValue(null);
+      expect(await service.listSavedLocations('acc-x')).toEqual([]);
+    });
+
+    it("deletes only the caller's own place; someone else's id is a 404", async () => {
+      expect(await service.deleteSavedLocation('acc-user-1', 'l1')).toEqual({ deleted: true });
+      expect(prisma.savedLocation.deleteMany.mock.calls[0][0].where).toEqual({ id: 'l1', userId: 'up-1' });
+      prisma.savedLocation.deleteMany.mockResolvedValue({ count: 0 });
+      await expect(service.deleteSavedLocation('acc-user-1', 'someone-elses')).rejects.toThrow(NotFoundException);
+      prisma.userProfile.findUnique.mockResolvedValue(null);
+      await expect(service.deleteSavedLocation('acc-x', 'l1')).rejects.toThrow(NotFoundException);
+    });
+  });
+
   describe('vehicle type choice', () => {
     const coords = { pickupLat: 24.86, pickupLng: 67.0, dropoffLat: 25.39, dropoffLng: 68.35 };
     beforeEach(() => {

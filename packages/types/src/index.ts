@@ -369,6 +369,15 @@ export interface CreateShipmentInput {
     vehicleCategoryId?: string;
 }
 
+export interface ApiSavedLocation {
+    id: string;
+    name: string;
+    lat: number;
+    lng: number;
+    address: string | null;
+    createdAt: string;
+}
+
 export interface ApiVehicleCategory {
     id: string;
     name: string;

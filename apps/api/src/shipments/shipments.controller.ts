@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Param, UseGuards, Get, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Post, Body, Param, UseGuards, Get, Delete, ParseUUIDPipe } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { CreateShipmentDto, ResetHandoverDto, SaveLocationDto } from './dto/shipment.dto.js';
 import { ShipmentsService } from './shipments.service.js';
@@ -31,6 +31,16 @@ export class ShipmentsController {
   @Post(':id/confirm')
   async confirmShipment(@CurrentUser() user: any, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.shipmentsService.confirmShipment(user.id, id);
+  }
+
+  @Get('locations')
+  async listLocations(@CurrentUser() user: any) {
+    return this.shipmentsService.listSavedLocations(user.id);
+  }
+
+  @Delete('locations/:id')
+  async deleteLocation(@CurrentUser() user: any, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.shipmentsService.deleteSavedLocation(user.id, id);
   }
 
   @Get('vehicle-categories')

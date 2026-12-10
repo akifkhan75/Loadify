@@ -169,7 +169,7 @@ describe('thin controllers pass the authenticated identity, never a client-suppl
   });
 
   it('shipments', async () => {
-    const s = mock('createShipment', 'requestQuote', 'confirmShipment', 'saveLocation', 'getHandoverCodes', 'resetHandover', 'listMyShipments', 'getMyShipment', 'listOffersForMyShipment', 'listVehicleCategories');
+    const s = mock('createShipment', 'requestQuote', 'confirmShipment', 'saveLocation', 'getHandoverCodes', 'resetHandover', 'listMyShipments', 'getMyShipment', 'listOffersForMyShipment', 'listVehicleCategories', 'listSavedLocations', 'deleteSavedLocation');
     const c = new ShipmentsController(s);
     await c.createShipment(user, { a: 1 } as any);
     expect(s.createShipment).toHaveBeenCalledWith('u1', { a: 1, pickupTime: undefined });
@@ -189,6 +189,10 @@ describe('thin controllers pass the authenticated identity, never a client-suppl
     expect(Reflect.getMetadata(ROLES_KEY, ShipmentsController.prototype.resetHandover)).toEqual(['ADMIN']);
     expect(Reflect.getMetadata(PERMISSIONS_KEY, ShipmentsController.prototype.resetHandover)).toEqual(['support.resolve']);
     expect(guardNames(ShipmentsController)).toEqual(['JwtAuthGuard']);
+    await c.listLocations(user);
+    expect(s.listSavedLocations).toHaveBeenCalledWith('u1');
+    await c.deleteLocation(user, 'l1');
+    expect(s.deleteSavedLocation).toHaveBeenCalledWith('u1', 'l1');
     await c.vehicleCategories();
     expect(s.listVehicleCategories).toHaveBeenCalled();
     await c.listMine(user);

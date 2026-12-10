@@ -173,6 +173,14 @@ export class LoadifyApiClient {
         const res = await this.client.post(`/v1/shipments/${shipmentId}/confirm`);
         return res.data;
     }
+    async getSavedLocations() {
+        const res = await this.client.get('/v1/shipments/locations');
+        return res.data;
+    }
+    async deleteSavedLocation(id) {
+        const res = await this.client.delete(`/v1/shipments/locations/${id}`);
+        return res.data;
+    }
     async saveLocation(payload) {
         const res = await this.client.post('/v1/shipments/locations', payload);
         return res.data;

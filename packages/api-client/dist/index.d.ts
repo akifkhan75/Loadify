@@ -1,4 +1,4 @@
-import { AuthResponse, AuthUser, ApiShipment, ApiQuote, ApiOffer, ApiTrackingLocation, ApiOrganization, ApiDashboard, ApiHandoverCodes, ApiOrganizationDetail, ApiRecurringTemplate, ApiImportBatch, ApiImportResult, ImportShipmentRow, ApiCustomerShipment, ApiShipmentOffer, ApiDriverJob, ApiDriverOpenOffer, ApiChatMessage, ApiVerificationDocument, ApiDashboardShipment, ApiVehicleCategory, ApiParsedBooking, CreateShipmentInput } from '@loadify/types';
+import { AuthResponse, AuthUser, ApiShipment, ApiQuote, ApiOffer, ApiTrackingLocation, ApiOrganization, ApiDashboard, ApiHandoverCodes, ApiOrganizationDetail, ApiRecurringTemplate, ApiImportBatch, ApiImportResult, ImportShipmentRow, ApiCustomerShipment, ApiShipmentOffer, ApiDriverJob, ApiDriverOpenOffer, ApiChatMessage, ApiVerificationDocument, ApiDashboardShipment, ApiSavedLocation, ApiVehicleCategory, ApiParsedBooking, CreateShipmentInput } from '@loadify/types';
 export declare class LoadifyApiClient {
     private client;
     private token;
@@ -55,6 +55,10 @@ export declare class LoadifyApiClient {
     getHandoverCodes(shipmentId: string): Promise<ApiHandoverCodes>;
     requestQuote(shipmentId: string): Promise<ApiQuote>;
     confirmShipment(shipmentId: string): Promise<ApiShipment>;
+    getSavedLocations(): Promise<ApiSavedLocation[]>;
+    deleteSavedLocation(id: string): Promise<{
+        deleted: boolean;
+    }>;
     saveLocation(payload: {
         name: string;
         lat: number;

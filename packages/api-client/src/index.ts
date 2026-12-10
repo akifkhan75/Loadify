@@ -31,6 +31,7 @@ import {
   ApiChatMessage,
   ApiVerificationDocument,
   ApiDashboardShipment,
+  ApiSavedLocation,
   ApiVehicleCategory,
   ApiParsedBooking,
   CreateShipmentInput,
@@ -238,6 +239,16 @@ export class LoadifyApiClient {
 
   async confirmShipment(shipmentId: string): Promise<ApiShipment> {
     const res = await this.client.post<ApiShipment>(`/v1/shipments/${shipmentId}/confirm`);
+    return res.data;
+  }
+
+  async getSavedLocations(): Promise<ApiSavedLocation[]> {
+    const res = await this.client.get<ApiSavedLocation[]>('/v1/shipments/locations');
+    return res.data;
+  }
+
+  async deleteSavedLocation(id: string): Promise<{ deleted: boolean }> {
+    const res = await this.client.delete<{ deleted: boolean }>(`/v1/shipments/locations/${id}`);
     return res.data;
   }
 

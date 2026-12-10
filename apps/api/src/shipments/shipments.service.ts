@@ -359,6 +359,27 @@ export class ShipmentsService {
     return { shipmentId, attemptsReset: true, regenerated: regenerate };
   }
 
+  /** The caller's own saved places, newest first. */
+  async listSavedLocations(userId: string) {
+    const userProfile = await this.prisma.userProfile.findUnique({ where: { accountId: userId } });
+    if (!userProfile) return [];
+    return this.prisma.savedLocation.findMany({
+      where: { userId: userProfile.id },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+      select: { id: true, name: true, lat: true, lng: true, address: true, createdAt: true },
+    });
+  }
+
+  /** Deletes one of the caller's own saved places. Someone else's id is indistinguishable from a missing one. */
+  async deleteSavedLocation(userId: string, locationId: string) {
+    const userProfile = await this.prisma.userProfile.findUnique({ where: { accountId: userId } });
+    if (!userProfile) throw new NotFoundException();
+    const res = await this.prisma.savedLocation.deleteMany({ where: { id: locationId, userId: userProfile.id } });
+    if (res.count === 0) throw new NotFoundException();
+    return { deleted: true };
+  }
+
   async saveLocation(userId: string, data: any) {
     const userProfile = await this.prisma.userProfile.findUnique({ where: { accountId: userId } });
     if (!userProfile) throw new BadRequestException('User profile required');
