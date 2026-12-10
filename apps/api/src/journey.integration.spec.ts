@@ -231,6 +231,23 @@ describe.skipIf(!url)('customer & driver journey reads (real PostgreSQL)', () =>
     });
   });
 
+  describe('recurring runs (real database)', () => {
+    it('refuses a second run for the same template occurrence, so retries and replicas cannot duplicate shipments', async () => {
+      const org = await prisma.organization.create({ data: { name: `Org-${uniq()}` } });
+      try {
+        const t = await prisma.recurringTemplate.create({
+          data: { orgId: org.id, createdById: ids.customer, cronExpression: '0 9 * * 1', timezone: 'Asia/Karachi', payloadTemplate: {} },
+        });
+        const when = new Date('2026-12-14T04:00:00Z');
+        await prisma.recurringRun.create({ data: { templateId: t.id, scheduledFor: when, status: 'CREATED' } });
+        await expect(prisma.recurringRun.create({ data: { templateId: t.id, scheduledFor: when, status: 'CREATED' } })).rejects.toMatchObject({ code: 'P2002' });
+        await prisma.recurringRun.create({ data: { templateId: t.id, scheduledFor: new Date('2026-12-21T04:00:00Z'), status: 'CREATED' } });
+      } finally {
+        await prisma.organization.delete({ where: { id: org.id } });
+      }
+    });
+  });
+
   describe('pricing from rate cards (real database)', () => {
     it('quotes with the most specific active card, ignores inactive ones, refuses without any, and enforces non-negative amounts', async () => {
       const { PricingService } = await import('./pricing/pricing.service.js');
