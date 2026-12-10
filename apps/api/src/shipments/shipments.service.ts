@@ -264,20 +264,20 @@ export class ShipmentsService {
       if (vehicle) {
         try {
           await this.prisma.offer.create({
-          data: {
-            shipmentId,
-            driverId: driver.id,
-            vehicleId: vehicle.id,
-            status: 'PENDING',
-            versions: {
-              create: {
-                amount: updatedShipment.quote!.amount,
-                currency: updatedShipment.quote!.currency,
-                proposedBy: 'USER',
-                expiresAt: new Date(Date.now() + 15 * 60000)
+            data: {
+              shipmentId,
+              driverId: driver.id,
+              vehicleId: vehicle.id,
+              status: 'PENDING',
+              versions: {
+                create: {
+                  amount: updatedShipment.quote!.amount,
+                  currency: updatedShipment.quote!.currency,
+                  proposedBy: 'USER',
+                  expiresAt: new Date(Date.now() + 15 * 60000)
+                }
               }
             }
-          }
           });
         } catch (err: any) {
           // A concurrent confirm created this driver's offer first (unique per shipment+driver): nothing to do.
