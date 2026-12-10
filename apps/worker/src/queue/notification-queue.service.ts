@@ -1,4 +1,5 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
+import { NotificationDeliveryService } from '../push/notification-delivery.service.js';
 import { Queue, Worker, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 
@@ -47,7 +48,7 @@ export class NotificationQueueService implements OnModuleDestroy {
   private redis: Redis | null = null;
   private useBull = false;
 
-  constructor() {
+  constructor(@Optional() private readonly delivery?: NotificationDeliveryService) {
     const redisUrl = process.env.REDIS_URL;
     if (redisUrl) {
       try {
@@ -84,6 +85,10 @@ export class NotificationQueueService implements OnModuleDestroy {
     this.logger.log(
       `[${jobInput.channel}] Dispatched to ${jobInput.recipientId}: "${jobInput.title}"`,
     );
+    // PUSH jobs land in the recipient's inbox and on their devices; a failure throws so the queue retries.
+    if (jobInput.channel === 'PUSH' && this.delivery) {
+      await this.delivery.deliver({ recipientId: jobInput.recipientId, title: jobInput.title, body: jobInput.body, data: jobInput.data });
+    }
   }
 
   private static readonly DEDUP_TTL_SEC = 7 * 24 * 60 * 60; // 7 days

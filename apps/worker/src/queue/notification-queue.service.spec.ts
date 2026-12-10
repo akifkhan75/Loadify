@@ -123,3 +123,28 @@ describe('NotificationQueueService', () => {
     await expect(service.processJob('non-existent')).rejects.toThrow('not found');
   });
 });
+
+describe('NotificationQueueService delivery wiring', () => {
+  const job = (channel: 'PUSH' | 'EMAIL') => ({ idempotencyKey: `k-${channel}`, recipientId: 'acc1', channel, title: 'T', body: 'B', data: { bookingId: 'b1' } });
+
+  it('hands PUSH jobs to the delivery service (inbox + devices) and leaves other channels alone', async () => {
+    const delivery = { deliver: vi.fn().mockResolvedValue(undefined) };
+    const service = new NotificationQueueService(delivery as any);
+    for (const channel of ['PUSH', 'EMAIL'] as const) {
+      const enq = await service.enqueue(job(channel));
+      await service.processJob(enq.jobId!);
+    }
+    expect(delivery.deliver).toHaveBeenCalledTimes(1);
+    expect(delivery.deliver).toHaveBeenCalledWith({ recipientId: 'acc1', title: 'T', body: 'B', data: { bookingId: 'b1' } });
+  });
+
+  it('retries when delivery fails, and succeeds once it recovers', async () => {
+    const delivery = { deliver: vi.fn().mockRejectedValueOnce(new Error('fcm down')).mockResolvedValue(undefined) };
+    const service = new NotificationQueueService(delivery as any);
+    const enq = await service.enqueue(job('PUSH'));
+    const first = await service.processJob(enq.jobId!);
+    expect(first.status).not.toBe('COMPLETED');
+    const second = await service.processJob(enq.jobId!);
+    expect(second.status).toBe('COMPLETED');
+  });
+});
