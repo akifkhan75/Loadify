@@ -251,6 +251,30 @@ describe('HTTP integration (real pipeline, mocked Prisma)', () => {
       expect(JSON.stringify(offers.body)).not.toMatch(/123456|654321|otp/i);
     });
 
+    describe('rate cards (admin)', () => {
+      const body = { currency: 'PKR', baseFareMinor: 200000, perKmMinor: 15000, perExtraKgMinor: 1000 };
+      const post = (role: string, payload: object = body) =>
+        request(http).post('/api/v1/admin/rate-cards').set('Authorization', `Bearer ${token(role, 'adm1')}`).send(payload);
+
+      it('is closed to everyone but a verified admin', async () => {
+        await request(http).get('/api/v1/admin/rate-cards').expect(401);
+        await post('USER').expect(403);
+        await post('DRIVER').expect(403);
+        process.env.ADMIN_IP_ALLOWLIST = '203.0.113.9';
+        await post('ADMIN').expect(403);
+      });
+
+      it('validates amounts, then creates and audits', async () => {
+        prisma.account.findUnique.mockResolvedValue({ id: 'adm1', mfaEnabled: false });
+        await post('ADMIN', { ...body, baseFareMinor: 10.5 }).expect(400);
+        prisma.rateCard.create.mockResolvedValueOnce({ id: 'rc1', ...body });
+        prisma.auditLog.create.mockClear();
+        await post('ADMIN').expect(201);
+        expect(prisma.auditLog.create.mock.calls.at(-1)![0].data).toMatchObject({ actorId: 'adm1', action: 'RATE_CARD_CREATED' });
+        await request(http).patch('/api/v1/admin/rate-cards/not-a-uuid').set('Authorization', `Bearer ${token('ADMIN', 'adm1')}`).send({}).expect(400);
+      });
+    });
+
     describe('handover reset (admin)', () => {
       const reset = (role: string, id = 'adm1', body: unknown = { reason: 'driver locked out; identity verified by phone' }, extra: Record<string, unknown> = {}) =>
         request(http).post(`/api/v1/shipments/${UUID.shipment}/handover/reset`).set('Authorization', `Bearer ${token(role, id, extra)}`).send(body as object);

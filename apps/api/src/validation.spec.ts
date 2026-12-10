@@ -34,6 +34,7 @@ import { ParseBookingDto } from './ai/dto/ai.dto.js';
 import { CreateCountryDto, UpdateCountryDto } from './countries/dto/country.dto.js';
 import { CreateServiceAreaDto } from './service-areas/dto/service-area.dto.js';
 import { SetOnlineDto } from './driver/dto/driver.dto.js';
+import { CreateRateCardDto, UpdateRateCardDto } from './pricing/dto/rate-card.dto.js';
 import { CreateRecurringTemplateDto, UploadShipmentsCsvDto } from './business/dto/business.dto.js';
 import { SendMessageDto } from './chat/dto/chat.dto.js';
 import { isIanaTimezone } from './common/validation/iana-timezone.js';
@@ -288,6 +289,29 @@ describe('small body DTOs', () => {
     await ok(SendMessageDto, { text: 'hi' });
     await bad(SendMessageDto, { text: 'x'.repeat(2001) });
     await bad(SendMessageDto, { text: 42 });
+  });
+
+  it('rate card DTOs accept whole minor-unit amounts only', async () => {
+    const valid = { currency: 'PKR', baseFareMinor: 200000, perKmMinor: 15000, perExtraKgMinor: 1000 };
+    await ok(CreateRateCardDto, valid);
+    await ok(CreateRateCardDto, { ...valid, countryId: '3f2b1c9e-8d4a-4f6b-9c1e-2a7d5e8f0b13', vehicleCategoryId: '3f2b1c9e-8d4a-4f6b-9c1e-2a7d5e8f0b13', freeWeightKg: 500.5, minimumFareMinor: 10, isActive: false });
+    for (const [label, body] of [
+      ['fractional amount', { ...valid, baseFareMinor: 10.5 }],
+      ['negative amount', { ...valid, perKmMinor: -1 }],
+      ['absurd amount', { ...valid, baseFareMinor: 2_000_000_000 }],
+      ['bad currency', { ...valid, currency: 'RUPEES' }],
+      ['missing field', { currency: 'PKR', baseFareMinor: 1, perKmMinor: 1 }],
+      ['non-uuid country', { ...valid, countryId: 'PK' }],
+      ['string amount', { ...valid, perExtraKgMinor: '5' }],
+      ['negative free weight', { ...valid, freeWeightKg: -1 }],
+    ] as const) {
+      await bad(CreateRateCardDto, body as object);
+      void label;
+    }
+    await ok(UpdateRateCardDto, {});
+    await ok(UpdateRateCardDto, { perKmMinor: 5, isActive: false });
+    await bad(UpdateRateCardDto, { perKmMinor: 0.5 });
+    expect(((await run(UpdateRateCardDto, { perKmMinor: 5, currency: 'USD', countryId: 'x' })) as any).currency).toBeUndefined();
   });
 
   it('SetOnlineDto requires a real boolean', async () => {

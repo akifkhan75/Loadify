@@ -11,6 +11,7 @@ import { OffersController } from './offers/offers.controller.js';
 import { OrganizationsController } from './organizations/organizations.controller.js';
 import { ServiceAreasController } from './service-areas/service-areas.controller.js';
 import { ShipmentsController } from './shipments/shipments.controller.js';
+import { PricingController } from './pricing/pricing.controller.js';
 import { BookingsController } from './bookings/bookings.controller.js';
 import { StorageController } from './storage/storage.controller.js';
 import { SupportController } from './support/support.controller.js';
@@ -24,6 +25,21 @@ const user = { id: 'u1', role: 'USER', mobile: '+92' };
 const guardNames = (target: any, method?: string): string[] =>
   (Reflect.getMetadata('__guards__', method ? target.prototype[method] : target) ?? []).map((g: any) => g.name);
 const mock = (...names: string[]) => Object.fromEntries(names.map((n) => [n, vi.fn().mockResolvedValue({ n })])) as any;
+
+describe('PricingController', () => {
+  it('is admin-only behind the full guard stack and always passes the acting admin', async () => {
+    const s = mock('listRateCards', 'createRateCard', 'updateRateCard');
+    const c = new PricingController(s);
+    await c.list();
+    await c.create({ id: 'adm' }, { currency: 'PKR', baseFareMinor: 1, perKmMinor: 1, perExtraKgMinor: 1 });
+    expect(s.createRateCard).toHaveBeenCalledWith('adm', expect.objectContaining({ currency: 'PKR' }));
+    await c.update({ id: 'adm' }, 'rc1', { perKmMinor: 9 });
+    expect(s.updateRateCard).toHaveBeenCalledWith('adm', 'rc1', { perKmMinor: 9 });
+    expect(guardNames(PricingController)).toEqual(['JwtAuthGuard', 'RolesGuard', 'PermissionsGuard', 'AdminIpAllowlistGuard', 'MfaGuard']);
+    expect(Reflect.getMetadata(ROLES_KEY, PricingController)).toEqual(['ADMIN']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, PricingController)).toEqual(['pricing.manage']);
+  });
+});
 
 describe('AppController', () => {
   it('serves hello and liveness', () => {

@@ -209,6 +209,49 @@ describe.skipIf(!url)('customer & driver journey reads (real PostgreSQL)', () =>
     });
   });
 
+  describe('pricing from rate cards (real database)', () => {
+    it('quotes with the most specific active card, ignores inactive ones, refuses without any, and enforces non-negative amounts', async () => {
+      const { PricingService } = await import('./pricing/pricing.service.js');
+      const pricing = new PricingService(prisma as any);
+      const code = `T${uniq()}`.slice(0, 8);
+      const country = await prisma.countryConfig.create({ data: { code, name: 'Testland', currencyCode: 'TST', isActive: true } });
+      const cat = await prisma.vehicleCategory.create({ data: { name: `Q-${uniq()}`, minPayloadCapacity: 0, maxPayloadCapacity: 9000 } });
+      const mkCard = (data: Record<string, unknown>) =>
+        prisma.rateCard.create({ data: { currency: 'TST', baseFareMinor: 1000, perKmMinor: 10, perExtraKgMinor: 1, freeWeightKg: 1000, ...data } as any });
+      const ids2: string[] = [];
+      try {
+        const plain = await newShipment({ cargoProfile: { create: { weight: 1200, cargoType: 'GENERAL' } } });
+        const typed = await newShipment({ requestedCategoryId: cat.id, cargoProfile: { create: { weight: 1200, cargoType: 'GENERAL' } } });
+
+        await expect(pricing.generateQuote(plain.id)).rejects.toThrow('not configured');
+
+        ids2.push((await mkCard({ baseFareMinor: 5000 })).id); // global
+        ids2.push((await mkCard({ countryId: country.id, baseFareMinor: 7000 })).id); // country
+        ids2.push((await mkCard({ countryId: country.id, vehicleCategoryId: cat.id, baseFareMinor: 9000, isActive: false })).id); // inactive
+        const q1: any = await pricing.generateQuote(plain.id);
+        expect(q1).toMatchObject({ currency: 'TST' });
+        expect(q1.components.baseFare).toBe(7000);
+        expect(q1.components.weightSurcharge).toBe(200); // 200 kg over the free 1000 kg at 1/kg
+
+        const specific = await mkCard({ countryId: country.id, vehicleCategoryId: cat.id, baseFareMinor: 9500 });
+        ids2.push(specific.id);
+        const q2: any = await pricing.generateQuote(typed.id);
+        expect(q2.components).toMatchObject({ baseFare: 9500, rateCardId: specific.id });
+        const q3: any = await pricing.generateQuote(plain.id); // a plain shipment never gets the category card
+        expect(q3.components.baseFare).toBe(7000);
+        expect(Number.isInteger(q3.amount)).toBe(true);
+
+        await expect(mkCard({ perKmMinor: -1 })).rejects.toThrow();
+      } finally {
+        await prisma.priceQuote.deleteMany({ where: { shipment: { requestedCategoryId: cat.id } } });
+        await prisma.rateCard.deleteMany({ where: { OR: [{ countryId: country.id }, { id: { in: ids2 } }] } });
+        await prisma.shipment.deleteMany({ where: { requestedCategoryId: cat.id } });
+        await prisma.vehicleCategory.delete({ where: { id: cat.id } });
+        await prisma.countryConfig.delete({ where: { id: country.id } });
+      }
+    });
+  });
+
   describe('confirming a shipment (broadcast rules, on a real database)', () => {
     const confirming = () => new ShipmentsService(prisma as any, { validateQuote: async () => true } as any);
 

@@ -8,6 +8,7 @@ export const Permissions = {
   FINANCE_REFUND: 'finance.refund',
   FINANCE_CASH_RECONCILE: 'finance.cash_reconcile',
   COUNTRY_MANAGE: 'country.manage',
+  PRICING_MANAGE: 'pricing.manage',
   ORG_MANAGE_MEMBERS: 'org.manage_members',
   ORG_IMPORT: 'org.import',
   ADMIN_IMPERSONATE: 'admin.impersonate',
@@ -26,6 +27,7 @@ const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     Permissions.FINANCE_REFUND,
     Permissions.FINANCE_CASH_RECONCILE,
     Permissions.COUNTRY_MANAGE,
+    Permissions.PRICING_MANAGE,
     Permissions.ADMIN_IMPERSONATE,
   ],
 };

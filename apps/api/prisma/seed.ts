@@ -83,6 +83,19 @@ async function main() {
     },
   });
 
+  // Pilot country and its default rate card (pricing is data: change these via the admin API, not code).
+  console.log('Seeding country and default rate card...');
+  const pk = await prisma.countryConfig.upsert({
+    where: { code: 'PK' },
+    update: {},
+    create: { code: 'PK', name: 'Pakistan', currencyCode: 'PKR', currencySymbol: 'Rs', timezone: 'Asia/Karachi', locale: 'en-PK', isActive: true },
+  });
+  if ((await prisma.rateCard.count({ where: { countryId: pk.id, vehicleCategoryId: null } })) === 0) {
+    await prisma.rateCard.create({
+      data: { countryId: pk.id, currency: pk.currencyCode, baseFareMinor: 200000, perKmMinor: 15000, perExtraKgMinor: 1000, freeWeightKg: 1000, minimumFareMinor: 0 },
+    });
+  }
+
   // Service Areas
   console.log('Seeding Service Areas...');
   await prisma.serviceArea.upsert({

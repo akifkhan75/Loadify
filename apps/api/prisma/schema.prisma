@@ -349,6 +349,7 @@ model VehicleCategory {
 
   vehicles           Vehicle[]
   shipments          Shipment[]
+  rateCards          RateCard[]
 }
 
 model Vehicle {
@@ -425,6 +426,7 @@ model CountryConfig {
   updatedAt       DateTime @updatedAt
 
   serviceAreas    ServiceArea[]
+  rateCards       RateCard[]
 }
 
 model ShipmentStop {
@@ -436,6 +438,27 @@ model ShipmentStop {
   address    String?
   orderIndex Int
   contact    String?
+}
+
+// Pricing is data, not code. The most specific active card wins: vehicle category match first, then country match.
+// A card with no category/country applies to everything it is not overridden for. All amounts are integer minor units.
+model RateCard {
+  id                String   @id @default(uuid())
+  countryId         String?
+  country           CountryConfig? @relation(fields: [countryId], references: [id])
+  vehicleCategoryId String?
+  vehicleCategory   VehicleCategory? @relation(fields: [vehicleCategoryId], references: [id])
+  currency          String
+  baseFareMinor     Int
+  perKmMinor        Int
+  perExtraKgMinor   Int
+  freeWeightKg      Float    @default(1000)
+  minimumFareMinor  Int      @default(0)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([isActive, countryId, vehicleCategoryId])
 }
 
 model PriceQuote {
