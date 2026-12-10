@@ -19,6 +19,20 @@ export const client: LoadifyApiClient = createApiClient(BASE_URL);
 
 export const TOKEN_STORAGE_KEY = '@loadify_access_token';
 export const USER_STORAGE_KEY = '@loadify_user_profile';
+export const REFRESH_STORAGE_KEY = '@loadify_refresh_token';
+
+/** Set by the app so an expired session sends the user back to sign-in. */
+let onSessionExpired: (() => void) | null = null;
+export const setSessionExpiredHandler = (fn: (() => void) | null) => { onSessionExpired = fn; };
+
+client.enableBearerRefresh({
+  getRefreshToken: () => AsyncStorage.getItem(REFRESH_STORAGE_KEY),
+  onTokens: async ({ access_token, refresh_token }) => {
+    await AsyncStorage.setItem(TOKEN_STORAGE_KEY, access_token);
+    await AsyncStorage.setItem(REFRESH_STORAGE_KEY, refresh_token);
+  },
+  onSessionExpired: () => { onSessionExpired?.(); },
+});
 
 // Session persistence helpers
 export async function initializeApiSession(): Promise<string | null> {
@@ -34,10 +48,11 @@ export async function initializeApiSession(): Promise<string | null> {
   return null;
 }
 
-export async function persistApiSession(token: string, user?: any): Promise<void> {
+export async function persistApiSession(token: string, user?: any, refreshToken?: string): Promise<void> {
   try {
     client.setAuthToken(token);
     await AsyncStorage.setItem(TOKEN_STORAGE_KEY, token);
+    if (refreshToken) await AsyncStorage.setItem(REFRESH_STORAGE_KEY, refreshToken);
     if (user) {
       await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
     }
@@ -48,8 +63,12 @@ export async function persistApiSession(token: string, user?: any): Promise<void
 
 export async function clearApiSession(): Promise<void> {
   try {
+    // Revoke the server session too (best effort) so the tokens are dead even if copied off the device.
+    const refresh = await AsyncStorage.getItem(REFRESH_STORAGE_KEY).catch(() => null);
+    if (refresh) await client.logout(refresh).catch(() => undefined);
     client.clearAuthToken();
     await AsyncStorage.removeItem(TOKEN_STORAGE_KEY);
+    await AsyncStorage.removeItem(REFRESH_STORAGE_KEY);
     await AsyncStorage.removeItem(USER_STORAGE_KEY);
   } catch (err) {
     console.warn('Failed to clear session:', err);

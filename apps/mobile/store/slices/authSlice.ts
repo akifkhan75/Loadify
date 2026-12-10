@@ -49,7 +49,7 @@ export const loginUser = createAsyncThunk(
     try {
       const res = await login(mobile, password);
       const account = mapUserToAccount(res.user);
-      await persistApiSession(res.access_token, res.user);
+      await persistApiSession(res.access_token, res.user, res.refresh_token);
       return account;
     } catch (error: any) {
       const message =
@@ -65,7 +65,7 @@ export const signupUser = createAsyncThunk(
     try {
       const res = await signup(details);
       const account = mapUserToAccount(res.user);
-      await persistApiSession(res.access_token, res.user);
+      await persistApiSession(res.access_token, res.user, res.refresh_token);
       return account;
     } catch (error: any) {
       const message =

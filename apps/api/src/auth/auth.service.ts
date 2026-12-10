@@ -525,20 +525,12 @@ export class AuthService {
     user: any,
     meta?: { ipAddress?: string; deviceInfo?: string; mfaVerified?: boolean },
   ) {
-    const payload = {
-      sub: user.id,
-      mobile: user.mobile,
-      role: user.role,
-      mfaVerified: meta?.mfaVerified ?? !user.mfaEnabled,
-    };
-    const accessToken = this.jwtService.sign(payload);
-
     const refreshToken = crypto.randomBytes(40).toString('hex');
     const refreshTokenHash = this.hashToken(refreshToken);
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + 7);
 
-    await this.prisma.session.create({
+    const session = await this.prisma.session.create({
       data: {
         accountId: user.id,
         refreshToken: refreshTokenHash,
@@ -546,6 +538,15 @@ export class AuthService {
         ipAddress: meta?.ipAddress,
         deviceInfo: meta?.deviceInfo,
       },
+    });
+
+    // `sid` ties the access token to this session so revoking the session revokes the token.
+    const accessToken = this.jwtService.sign({
+      sub: user.id,
+      mobile: user.mobile,
+      role: user.role,
+      mfaVerified: meta?.mfaVerified ?? !user.mfaEnabled,
+      sid: session.id,
     });
 
     return {

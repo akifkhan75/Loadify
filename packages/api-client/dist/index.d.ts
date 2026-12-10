@@ -12,6 +12,19 @@ export declare class LoadifyApiClient {
      * cookie (sent automatically) and retry the original request. Concurrent 401s share one refresh.
      */
     enableCookieRefresh(onSessionExpired?: () => void): void;
+    /**
+     * Bearer-token sessions (mobile): when a request fails with 401, exchange the stored refresh token for a new
+     * pair once, hand both to `onTokens` for persistence, and retry. Concurrent 401s share one refresh, because the
+     * server rotates refresh tokens and treats reuse of an old one as theft (it revokes every session).
+     */
+    enableBearerRefresh(opts: {
+        getRefreshToken: () => Promise<string | null> | string | null;
+        onTokens: (tokens: {
+            access_token: string;
+            refresh_token: string;
+        }) => Promise<void> | void;
+        onSessionExpired?: () => void;
+    }): void;
     /** Extra headers (e.g. CSRF token) merged into every mutating request. */
     setRequestHeaderProvider(provider: (() => Record<string, string>) | null): void;
     setAuthToken(token: string): void;

@@ -97,6 +97,43 @@ export class LoadifyApiClient {
     });
   }
 
+  /**
+   * Bearer-token sessions (mobile): when a request fails with 401, exchange the stored refresh token for a new
+   * pair once, hand both to `onTokens` for persistence, and retry. Concurrent 401s share one refresh, because the
+   * server rotates refresh tokens and treats reuse of an old one as theft (it revokes every session).
+   */
+  enableBearerRefresh(opts: {
+    getRefreshToken: () => Promise<string | null> | string | null;
+    onTokens: (tokens: { access_token: string; refresh_token: string }) => Promise<void> | void;
+    onSessionExpired?: () => void;
+  }) {
+    this.client.interceptors.response.use(undefined, async (error) => {
+      const original = error?.config;
+      const url: string = original?.url ?? '';
+      if (error?.response?.status !== 401 || !original || original.__retried || url.includes('/v1/auth/')) {
+        throw error;
+      }
+      original.__retried = true;
+      try {
+        this.refreshInFlight ??= (async () => {
+          const refresh = await opts.getRefreshToken();
+          if (!refresh) throw new Error('No refresh token');
+          const res = await this.client.post<{ access_token: string; refresh_token: string }>('/v1/auth/refresh', { refreshToken: refresh });
+          this.setAuthToken(res.data.access_token);
+          await opts.onTokens(res.data);
+        })().finally(() => {
+          this.refreshInFlight = null;
+        });
+        await this.refreshInFlight;
+      } catch {
+        opts.onSessionExpired?.();
+        throw error;
+      }
+      original.headers && delete original.headers.Authorization;
+      return this.client.request(original);
+    });
+  }
+
   /** Extra headers (e.g. CSRF token) merged into every mutating request. */
   setRequestHeaderProvider(provider: (() => Record<string, string>) | null) {
     this.headerProvider = provider;

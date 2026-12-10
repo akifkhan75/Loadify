@@ -43,7 +43,7 @@ function makePrisma() {
 }
 
 const token = (role = 'USER', id = 'u1', extra: Record<string, unknown> = {}) =>
-  jwt.sign({ sub: id, mobile: '+923001234567', role, mfaVerified: true, ...extra }, SECRET, { expiresIn: '15m' });
+  jwt.sign({ sub: id, mobile: '+923001234567', role, mfaVerified: true, sid: 'sess-1', ...extra }, SECRET, { expiresIn: '15m' });
 const setCookies = (res: { headers: any }): string[] => (res.headers['set-cookie'] as unknown as string[]) ?? [];
 const cookieValue = (res: { headers: any }, name: string): string =>
   setCookies(res).find((c) => c.startsWith(`${name}=`))!.split(';')[0].split('=')[1];
@@ -70,6 +70,8 @@ describe('HTTP integration (real pipeline, mocked Prisma)', () => {
     configureApp(app);
     await app.init();
     http = app.getHttpServer();
+    prisma.session.findFirst.mockResolvedValue({ id: 'sess-1' }); // every test token's session is live
+    prisma.session.create.mockResolvedValue({ id: 'sess-1' });
   });
 
   afterAll(async () => {
@@ -148,6 +150,13 @@ describe('HTTP integration (real pipeline, mocked Prisma)', () => {
         if (h) r.set('Authorization', h);
         await r.expect(401);
       }
+    });
+
+    it('stops honouring an unexpired access token as soon as its session is revoked', async () => {
+      await request(http).get('/api/v1/shipments').set('Authorization', `Bearer ${token()}`).expect(200);
+      prisma.session.findFirst.mockResolvedValueOnce(null); // logged out / revoked / refresh-token reuse detected
+      await request(http).get('/api/v1/shipments').set('Authorization', `Bearer ${token()}`).expect(401);
+      await request(http).get('/api/v1/shipments').set('Authorization', `Bearer ${jwt.sign({ sub: 'u1', role: 'USER' }, SECRET, { expiresIn: '15m' })}`).expect(401); // no sid
     });
 
     it('serves the vehicle type list (not mistaken for a shipment id) to signed-in users only', async () => {
