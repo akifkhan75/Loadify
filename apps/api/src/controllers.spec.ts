@@ -72,8 +72,8 @@ describe('thin controllers pass the authenticated identity, never a client-suppl
     expect(s.uploadShipmentsCsv).toHaveBeenCalledWith('o1', 'u1', [{ a: 1 }]);
     await c.getImports('o1', user);
     expect(s.getImportBatches).toHaveBeenCalledWith('o1', 'u1');
-    await c.createRecurring('o1', user, { cronExpression: '* * * * *', payloadTemplate: { a: 1 } });
-    expect(s.createRecurringTemplate).toHaveBeenCalledWith('o1', 'u1', '* * * * *', { a: 1 });
+    await c.createRecurring('o1', user, { cronExpression: '0 9 * * 1', payloadTemplate: { a: 1 }, timezone: 'Asia/Karachi' });
+    expect(s.createRecurringTemplate).toHaveBeenCalledWith('o1', 'u1', '0 9 * * 1', { a: 1 }, 'Asia/Karachi');
     await c.getRecurring('o1', user);
     expect(s.getRecurringTemplates).toHaveBeenCalledWith('o1', 'u1');
     await c.getDashboard('o1', user);

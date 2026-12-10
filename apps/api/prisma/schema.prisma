@@ -683,11 +683,33 @@ model RecurringTemplate {
   createdById     String
   account         Account  @relation(fields: [createdById], references: [id])
   cronExpression  String
+  // IANA zone the cron expression is evaluated in ("every Monday 09:00" means local 09:00, across DST changes).
+  timezone        String
   payloadTemplate Json     // Pick-up, drop-off, cargo details
   isActive        Boolean  @default(true)
-  nextRunAt       DateTime?
+  nextRunAt       DateTime? // UTC instant of the next occurrence
+  lastRunAt       DateTime?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+
+  runs            RecurringRun[]
+
+  @@index([isActive, nextRunAt])
+}
+
+// One row per (template, scheduled occurrence). The unique key is what makes execution idempotent: a retry, a crash
+// or two worker replicas can never create the same occurrence's shipment twice.
+model RecurringRun {
+  id           String   @id @default(uuid())
+  templateId   String
+  template     RecurringTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  scheduledFor DateTime
+  status       String   // CREATED | SKIPPED | FAILED
+  reason       String?
+  shipmentId   String?
+  createdAt    DateTime @default(now())
+
+  @@unique([templateId, scheduledFor])
 }
 
 model AiRequest {

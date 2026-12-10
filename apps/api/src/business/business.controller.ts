@@ -32,7 +32,7 @@ export class BusinessController {
     @CurrentUser() user: any,
     @Body() body: CreateRecurringTemplateDto
   ) {
-    return this.businessService.createRecurringTemplate(orgId, user.id, body.cronExpression, body.payloadTemplate);
+    return this.businessService.createRecurringTemplate(orgId, user.id, body.cronExpression, body.payloadTemplate, body.timezone);
   }
 
   @Get(':orgId/recurring')

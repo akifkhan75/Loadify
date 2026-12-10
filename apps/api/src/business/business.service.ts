@@ -3,6 +3,9 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { ImportStatus, PaymentStatus, ShipmentStatus } from '@prisma/client';
 import { LIVE_TRACKING_STATUSES } from '../tracking/tracking.service.js';
 import { stripShipmentSecrets } from '../common/security/shipment-secrets.js';
+import { parseLeadHours, parseShipmentRow, RowError } from './shipment-row.js';
+import { validateSchedule } from './recurring-schedule.js';
+import { permissionsForOrgRole, Permissions } from '../common/permissions/permissions.js';
 
 const FINISHED_STATUSES: ShipmentStatus[] = [ShipmentStatus.DELIVERED, ShipmentStatus.CANCELLED, ShipmentStatus.FAILED];
 const SPEND_STATUSES: PaymentStatus[] = [
@@ -15,53 +18,13 @@ const DASHBOARD_LIST_LIMIT = 10;
 const RECENT_LIMIT = 5;
 
 const MAX_REPORTED_FAILURES = 50;
-
-/** A validation problem in a single import row; its message is safe to show to the uploader. */
-class RowError extends Error {}
-
-const isBlank = (v: unknown) => v === undefined || v === null || String(v).trim() === '';
-const cleanText = (v: unknown, max: number): string | null =>
-  typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null;
+const MAX_ACTIVE_TEMPLATES = 50;
 
 @Injectable()
 export class BusinessService {
   private readonly logger = new Logger(BusinessService.name);
 
   constructor(private prisma: PrismaService) {}
-
-  /** Validates one imported row and maps it to shipment fields. Never trusts client-side validation. */
-  private parseImportRow(row: any) {
-    if (!row || typeof row !== 'object') throw new RowError('Row is not an object');
-    if (['pickupLat', 'pickupLng', 'dropoffLat', 'dropoffLng'].some((k) => isBlank(row[k]))) {
-      throw new RowError('Missing coordinate data');
-    }
-    const pickupLat = Number(row.pickupLat);
-    const pickupLng = Number(row.pickupLng);
-    const dropoffLat = Number(row.dropoffLat);
-    const dropoffLng = Number(row.dropoffLng);
-    const validLat = (v: number) => Number.isFinite(v) && v >= -90 && v <= 90;
-    const validLng = (v: number) => Number.isFinite(v) && v >= -180 && v <= 180;
-    if (!validLat(pickupLat) || !validLat(dropoffLat) || !validLng(pickupLng) || !validLng(dropoffLng)) {
-      throw new RowError('Invalid coordinate data');
-    }
-
-    const weight = isBlank(row.cargoWeightKg) ? NaN : Number(row.cargoWeightKg);
-    if (!isBlank(row.cargoWeightKg) && !(Number.isFinite(weight) && weight > 0 && weight <= 50000)) {
-      throw new RowError('Cargo weight must be a positive number up to 50,000 kg');
-    }
-
-    return {
-      pickupLat,
-      pickupLng,
-      dropoffLat,
-      dropoffLng,
-      pickupAddress: cleanText(row.pickupAddress, 300),
-      dropoffAddress: cleanText(row.dropoffAddress, 300),
-      cargoProfile: Number.isFinite(weight)
-        ? { create: { weight, cargoType: 'GENERAL' as const, description: cleanText(row.cargoDescription, 500) ?? undefined } }
-        : undefined,
-    };
-  }
 
   async checkOrgAccess(orgId: string, accountId: string) {
     const membership = await this.prisma.organizationMembership.findFirst({
@@ -101,7 +64,7 @@ export class BusinessService {
 
       try {
         if (!userProfile) throw new RowError('UserProfile not found');
-        const data = this.parseImportRow(row);
+        const data = parseShipmentRow(row);
         const shipment = await this.prisma.shipment.create({
           data: { userId: userProfile.id, status: 'PENDING', ...data },
         });
@@ -149,15 +112,46 @@ export class BusinessService {
     });
   }
 
-  async createRecurringTemplate(orgId: string, accountId: string, cronExpression: string, payloadTemplate: any) {
-    await this.checkOrgAccess(orgId, accountId);
+  /**
+   * Creates a schedule that drafts a shipment on each occurrence. Everything is validated now so that a bad
+   * template is refused here rather than failing silently later: the schedule (5-field cron in a real IANA zone,
+   * not more often than hourly), and the payload (same rules as a CSV import row, plus `leadHours`).
+   * Requires an org role that may import shipments (owner, admin, dispatcher).
+   */
+  async createRecurringTemplate(orgId: string, accountId: string, cronExpression: string, payloadTemplate: any, timezone?: string) {
+    const membership = await this.checkOrgAccess(orgId, accountId);
+    if (!permissionsForOrgRole(membership.role).includes(Permissions.ORG_IMPORT)) {
+      throw new ForbiddenException('Your role cannot schedule recurring shipments');
+    }
+    if ((await this.prisma.recurringTemplate.count({ where: { orgId, isActive: true } })) >= MAX_ACTIVE_TEMPLATES) {
+      throw new BadRequestException(`An organization can have at most ${MAX_ACTIVE_TEMPLATES} active recurring schedules`);
+    }
+
+    let zone = timezone;
+    if (!zone) {
+      const country = await this.prisma.countryConfig.findFirst({ where: { isActive: true } });
+      if (!country) throw new BadRequestException('Choose a time zone for this schedule');
+      zone = country.timezone;
+    }
+
+    let nextRunAt: Date;
+    try {
+      nextRunAt = validateSchedule(cronExpression, zone);
+      parseShipmentRow(payloadTemplate);
+      parseLeadHours(payloadTemplate);
+    } catch (err: any) {
+      throw new BadRequestException(err instanceof RowError || /cron|Schedules|time zone|expression/i.test(err?.message ?? '') ? err.message : 'Invalid schedule');
+    }
+
+    // Keep only the fields the executor understands (never store arbitrary client JSON).
+    const p = payloadTemplate as Record<string, unknown>;
+    const clean = Object.fromEntries(
+      ['pickupLat', 'pickupLng', 'dropoffLat', 'dropoffLng', 'pickupAddress', 'dropoffAddress', 'cargoWeightKg', 'cargoDescription', 'leadHours']
+        .filter((k) => p[k] !== undefined && p[k] !== null)
+        .map((k) => [k, p[k]]),
+    );
     return this.prisma.recurringTemplate.create({
-      data: {
-        orgId,
-        createdById: accountId,
-        cronExpression,
-        payloadTemplate
-      }
+      data: { orgId, createdById: accountId, cronExpression: cronExpression.trim(), timezone: zone, payloadTemplate: clean as object, nextRunAt },
     });
   }
 

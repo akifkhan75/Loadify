@@ -1,4 +1,4 @@
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsObject, IsString, Matches, MaxLength } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsObject, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 
 export class UploadShipmentsCsvDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(1000) @IsObject({ each: true }) rows!: Record<string, unknown>[];
@@ -11,4 +11,7 @@ export class CreateRecurringTemplateDto {
   cronExpression!: string;
 
   @IsObject() payloadTemplate!: Record<string, unknown>;
+
+  /** IANA zone the cron is evaluated in (e.g. Asia/Karachi). Defaults to the active country's zone. */
+  @IsOptional() @IsString() @MaxLength(64) timezone?: string;
 }

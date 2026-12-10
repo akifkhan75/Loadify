@@ -86,10 +86,39 @@ describe('BusinessService', () => {
     expect(prisma.recurringTemplate.findMany).toHaveBeenCalledWith({ where: { orgId: 'o1' }, orderBy: { createdAt: 'desc' } });
   });
 
-  it('creates a recurring template attributed to the caller', async () => {
-    await service.createRecurringTemplate('o1', 'a', '0 9 * * 1', { x: 1 });
-    expect(prisma.recurringTemplate.create).toHaveBeenCalledWith({
-      data: { orgId: 'o1', createdById: 'a', cronExpression: '0 9 * * 1', payloadTemplate: { x: 1 } },
+  describe('recurring templates', () => {
+    const payload = { pickupLat: 31.5, pickupLng: 74.3, dropoffLat: 24.8, dropoffLng: 67, cargoWeightKg: 500, junk: 'dropped' };
+
+    beforeEach(() => {
+      prisma.organizationMembership.findFirst.mockResolvedValue({ role: 'DISPATCHER' });
+      prisma.recurringTemplate.count = vi.fn().mockResolvedValue(0);
+      prisma.countryConfig = { findFirst: vi.fn().mockResolvedValue({ timezone: 'Asia/Karachi' }) };
+    });
+
+    it('stores a validated schedule with its zone and first run, keeping only known payload fields', async () => {
+      await service.createRecurringTemplate('o1', 'a', '0 9 * * 1', payload);
+      const data = prisma.recurringTemplate.create.mock.calls[0][0].data;
+      expect(data).toMatchObject({ orgId: 'o1', createdById: 'a', cronExpression: '0 9 * * 1', timezone: 'Asia/Karachi' });
+      expect(data.nextRunAt).toBeInstanceOf(Date);
+      expect(data.nextRunAt.getTime()).toBeGreaterThan(Date.now());
+      expect(data.payloadTemplate).not.toHaveProperty('junk');
+      expect(data.payloadTemplate.pickupLat).toBe(31.5);
+    });
+
+    it('refuses roles that may not schedule, bad schedules, too-frequent schedules, bad payloads and unknown zones', async () => {
+      prisma.organizationMembership.findFirst.mockResolvedValueOnce({ role: 'MEMBER' });
+      await expect(service.createRecurringTemplate('o1', 'a', '0 9 * * 1', payload)).rejects.toThrow('cannot schedule');
+      await expect(service.createRecurringTemplate('o1', 'a', 'not a cron', payload)).rejects.toThrow();
+      await expect(service.createRecurringTemplate('o1', 'a', '*/5 * * * *', payload)).rejects.toThrow('more often than');
+      await expect(service.createRecurringTemplate('o1', 'a', '0 9 * * 1', { ...payload, pickupLat: 999 })).rejects.toThrow('Invalid coordinate');
+      await expect(service.createRecurringTemplate('o1', 'a', '0 9 * * 1', { ...payload, leadHours: -1 })).rejects.toThrow('leadHours');
+      await expect(service.createRecurringTemplate('o1', 'a', '0 9 * * 1', payload, 'Mars/Base')).rejects.toThrow('time zone');
+      expect(prisma.recurringTemplate.create).not.toHaveBeenCalled();
+    });
+
+    it('caps active templates per organization', async () => {
+      prisma.recurringTemplate.count.mockResolvedValue(50);
+      await expect(service.createRecurringTemplate('o1', 'a', '0 9 * * 1', payload)).rejects.toThrow('at most 50');
     });
   });
 
