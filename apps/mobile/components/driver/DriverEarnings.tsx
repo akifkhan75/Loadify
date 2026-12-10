@@ -1,70 +1,63 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { View, Text, ScrollView } from 'react-native';
 import { useI18n } from '../../hooks/useI18n.ts';
 import styled from 'styled-components/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppDispatch, useAppSelector } from '../../store/hooks.ts';
-import { fetchDriverLedger } from '../../store/slices/driverSlice.ts';
+import { loadDriverHome } from '../../store/slices/driverSlice.ts';
+import { usePolling } from '../../hooks/usePolling.ts';
+import { formatMoney } from '../../services/money.ts';
 import DriverLanguageToggle from '../common/DriverLanguageToggle.tsx';
 
 const DriverEarnings: React.FC = () => {
     const { t } = useI18n();
     const dispatch = useAppDispatch();
-    const { ledgerBalance } = useAppSelector(state => state.driver);
+    const { ledgerBalanceMinor, jobs } = useAppSelector(state => state.driver);
 
-    useEffect(() => {
-        dispatch(fetchDriverLedger());
-    }, [dispatch]);
+    usePolling(() => dispatch(loadDriverHome()), 30000);
 
-    const displayAmount = ledgerBalance < 0
-        ? `-Rs. ${Math.abs(ledgerBalance).toLocaleString()}`
-        : `Rs. ${(ledgerBalance || 0).toLocaleString()}`;
+    // The ledger stores integer minor units; the currency comes from the driver's own jobs, never a constant.
+    const currency = [...jobs.recent, ...jobs.active].find(j => j.fare)?.fare?.currency ?? null;
+    const displayAmount = currency
+        ? formatMoney(ledgerBalanceMinor, currency)
+        : ledgerBalanceMinor === 0 ? '—' : String(ledgerBalanceMinor / 100);
+    const delivered = jobs.recent.filter(j => j.status === 'DELIVERED');
 
     return (
         <Container edges={['top', 'bottom']}>
-             <Header>
+            <Header>
                 <HeaderText>{t('earnings')}</HeaderText>
                 <DriverLanguageToggle />
             </Header>
             <Content>
                 <Card>
-                    <CardLabel>{t('this_week_earnings')}</CardLabel>
+                    <CardLabel>{t('ledger_balance')}</CardLabel>
                     <Amount>{displayAmount}</Amount>
                     <BreakdownRow>
                         <BreakdownItem>
                             <BreakdownLabel>{t('completed_deliveries')}</BreakdownLabel>
-                            <BreakdownValue>{t('trips_count', ledgerBalance !== 0 ? '12' : '0')}</BreakdownValue>
-                        </BreakdownItem>
-                        <BreakdownItem>
-                            <BreakdownLabel>{t('commission_rate')}</BreakdownLabel>
-                            <BreakdownValue>{t('standard_commission')}</BreakdownValue>
+                            <BreakdownValue>{t('trips_count', delivered.length)}</BreakdownValue>
                         </BreakdownItem>
                     </BreakdownRow>
                 </Card>
 
                 <Card>
-                    <SectionTitle>{t('recent_transactions')}</SectionTitle>
-                    {ledgerBalance !== 0 ? (
+                    <SectionTitle>{t('recent_deliveries')}</SectionTitle>
+                    {delivered.length > 0 ? (
                         <TransactionList>
-                            <TransactionRow>
-                                <View>
-                                    <TransactionTitle>{t('freight_payout', 'Lahore', 'Karachi')}</TransactionTitle>
-                                    <TransactionDate>{t('yesterday_time')}</TransactionDate>
-                                </View>
-                                <TransactionAmount positive>+Rs. 18,500</TransactionAmount>
-                            </TransactionRow>
-                            <TransactionRow>
-                                <View>
-                                    <TransactionTitle>{t('platform_commission_deduction')}</TransactionTitle>
-                                    <TransactionDate>{t('yesterday_time')}</TransactionDate>
-                                </View>
-                                <TransactionAmount>-Rs. 2,775</TransactionAmount>
-                            </TransactionRow>
+                            {delivered.map(j => (
+                                <TransactionRow key={j.id}>
+                                    <View>
+                                        <TransactionTitle>{j.pickupAddress ?? j.id.slice(0, 8).toUpperCase()}</TransactionTitle>
+                                        <TransactionDate>{new Date(j.updatedAt).toLocaleString()}</TransactionDate>
+                                    </View>
+                                    <TransactionAmount positive>{j.fare ? formatMoney(j.fare.amountMinor, j.fare.currency) : '—'}</TransactionAmount>
+                                </TransactionRow>
+                            ))}
                         </TransactionList>
                     ) : (
                         <EmptyContainer>
-                            <EmptyText>{t('tx_history_unavailable')}</EmptyText>
-                            <EmptySubText>{t('completed_rides_logged_here')}</EmptySubText>
+                            <EmptyText>{t('no_recent_deliveries')}</EmptyText>
                         </EmptyContainer>
                     )}
                 </Card>

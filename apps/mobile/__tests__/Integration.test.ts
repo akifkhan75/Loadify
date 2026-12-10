@@ -1,13 +1,7 @@
 import authReducer, { logout, setView, clearAuthError } from '../store/slices/authSlice.ts';
-import bookingReducer, {
-  setPickup,
-  setDropoff,
-  setSelectedVehicleId,
-  selectOffer,
-  resetBooking,
-} from '../store/slices/bookingSlice.ts';
-import driverReducer, { toggleOnlineStatus } from '../store/slices/driverSlice.ts';
-import { AppView, BookingStatus } from '../types/types.ts';
+import bookingReducer from '../store/slices/bookingSlice.ts';
+import driverReducer from '../store/slices/driverSlice.ts';
+import { AppView } from '../types/types.ts';
 import { createApiClient } from '@loadify/api-client';
 
 describe('Loadify Mobile Integration Tests', () => {
@@ -57,55 +51,15 @@ describe('Loadify Mobile Integration Tests', () => {
     });
   });
 
-  describe('bookingSlice Reducer', () => {
-    it('updates pickup, dropoff and vehicle selection', () => {
-      let state = bookingReducer(undefined, setPickup('Gulberg III, Lahore'));
-      state = bookingReducer(state, setDropoff('DHA Phase 6, Lahore'));
-      state = bookingReducer(state, setSelectedVehicleId('mini-truck'));
-
-      expect(state.pickup).toBe('Gulberg III, Lahore');
-      expect(state.dropoff).toBe('DHA Phase 6, Lahore');
-      expect(state.selectedVehicleId).toBe('mini-truck');
+  describe('slices start from honest empty state', () => {
+    it('booking has no shipment, offers or pending id until the server provides them', () => {
+      const state = bookingReducer(undefined, { type: 'unknown' });
+      expect(state).toMatchObject({ shipment: null, offers: [], pendingShipmentId: null, handoverCodes: null });
     });
 
-    it('handles offer selection and updates status to CONFIRMING_BOOKING', () => {
-      const mockOffer = {
-        id: 'driver-1',
-        name: 'Tariq Mehmood',
-        photoUrl: 'https://example.com/avatar.jpg',
-        rating: 4.9,
-        vehicleName: 'Mini Truck',
-        licensePlate: 'LHR-7711',
-        distanceAway: 2.1,
-        eta: 8,
-        fare: 1800,
-        chatId: 'chat-1',
-        loadingTeam: { hasTeam: true, teamSize: 2 },
-      };
-
-      const state = bookingReducer(undefined, selectOffer(mockOffer));
-      expect(state.selectedOffer).toEqual(mockOffer);
-      expect(state.status).toBe(BookingStatus.CONFIRMING_BOOKING);
-    });
-
-    it('resets booking to initial state', () => {
-      let state = bookingReducer(undefined, setPickup('Model Town'));
-      state = bookingReducer(state, resetBooking());
-      expect(state.pickup).toBe('');
-      expect(state.status).toBe(BookingStatus.INPUT);
-    });
-  });
-
-  describe('driverSlice Reducer', () => {
-    it('toggles driver online status', () => {
-      const initial = driverReducer(undefined, { type: 'unknown' });
-      expect(initial.isOnline).toBe(true);
-
-      const toggled = driverReducer(initial, toggleOnlineStatus());
-      expect(toggled.isOnline).toBe(false);
-
-      const toggledBack = driverReducer(toggled, toggleOnlineStatus());
-      expect(toggledBack.isOnline).toBe(true);
+    it('driver starts offline and unapproved, never "online" by default', () => {
+      const state = driverReducer(undefined, { type: 'unknown' });
+      expect(state).toMatchObject({ isOnline: false, verificationStatus: null, offers: [], loaded: false });
     });
   });
 
@@ -119,14 +73,6 @@ describe('Loadify Mobile Integration Tests', () => {
 
       client.clearAuthToken();
       expect(client.getAuthToken()).toBeNull();
-    });
-
-    it('handles backward-compatible fallback calculations', async () => {
-      const client = createApiClient('http://localhost:3000');
-      const drivers = await client.findDrivers('mini-truck', { type: 'now' }, 'move_only' as any, 'user-1');
-      expect(Array.isArray(drivers)).toBe(true);
-      expect(drivers.length).toBeGreaterThan(0);
-      expect(drivers[0].fare).toBeGreaterThan(0);
     });
   });
 });

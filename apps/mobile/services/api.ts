@@ -1,16 +1,19 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createApiClient, LoadifyApiClient } from '@loadify/api-client';
+import { resolveApiConfig } from './config.ts';
 
 declare const process: any;
 
-const API_PORT = 3000;
-const defaultBaseUrl =
-  Platform.OS === 'android' ? `http://10.0.2.2:${API_PORT}` : `http://localhost:${API_PORT}`;
+const configured =
+  typeof process !== 'undefined' ? process?.env?.EXPO_PUBLIC_API_URL || process?.env?.API_URL : undefined;
 
-export const BASE_URL =
-  (typeof process !== 'undefined' && (process?.env?.EXPO_PUBLIC_API_URL || process?.env?.API_URL)) ||
-  defaultBaseUrl;
+const config = resolveApiConfig(configured, Platform.OS);
+
+/** REST base URL (includes the /api prefix). */
+export const BASE_URL = config.baseUrl;
+/** Bare origin for the websocket gateway. */
+export const SOCKET_URL = config.origin;
 
 export const client: LoadifyApiClient = createApiClient(BASE_URL);
 
@@ -61,36 +64,39 @@ export const updateAccount = async (_accountId: string, updates: any): Promise<a
   return updates;
 };
 
-// Shipments & Booking exports
+// Customer journey
 export const createShipment = client.createShipment.bind(client);
 export const requestQuote = client.requestQuote.bind(client);
 export const confirmShipment = client.confirmShipment.bind(client);
+export const getMyShipments = client.getMyShipments.bind(client);
+export const getMyShipment = client.getMyShipment.bind(client);
+export const getShipmentOffers = client.getShipmentOffers.bind(client);
+export const userAcceptOffer = client.userAcceptOffer.bind(client);
+export const getHandoverCodes = client.getHandoverCodes.bind(client);
 export const parseBookingPrompt = client.parseBookingPrompt.bind(client);
-export const parseRideRequestWithAI = client.parseRideRequestWithAI.bind(client);
-export const findDrivers = client.findDrivers.bind(client);
-export const confirmBooking = client.confirmBooking.bind(client);
 
-// Driver & Offers exports
-export const getDriverOffers = client.getDriverOffers.bind(client);
+// Driver journey
+export const getDriverDashboard = client.getDriverDashboard.bind(client);
+export const setDriverOnline = client.setDriverOnline.bind(client);
+export const getMyVerificationDocuments = client.getMyVerificationDocuments.bind(client);
+export const getDriverOpenOffers = client.getDriverOpenOffers.bind(client);
+export const getDriverJobs = client.getDriverJobs.bind(client);
 export const driverAcceptOffer = client.driverAcceptOffer.bind(client);
 export const driverCounterOffer = client.driverCounterOffer.bind(client);
-export const userAcceptOffer = client.userAcceptOffer.bind(client);
-export const getDriverDashboard = client.getDriverDashboard.bind(client);
-export const respondToRideRequest = client.respondToRideRequest.bind(client);
+export const transitionBooking = client.transitionBooking.bind(client);
 
-// Tracking & POD exports
+// Tracking & proof of pickup/delivery
 export const getLatestLocation = client.getLatestLocation.bind(client);
 export const submitProofOfPickup = client.submitProofOfPickup.bind(client);
 export const submitProofOfDelivery = client.submitProofOfDelivery.bind(client);
 
-// Payments exports
+// Payments
+export const createPaymentIntent = client.createPaymentIntent.bind(client);
 export const collectCash = client.collectCash.bind(client);
 export const getLedgerBalance = client.getLedgerBalance.bind(client);
 
-// Support & Reviews exports
+// Support, reviews and chat
 export const createReview = client.createReview.bind(client);
 export const createCase = client.createCase.bind(client);
-
-// Chat exports
-export const getChatHistory = client.getChatHistory.bind(client);
-export const sendMessage = client.sendMessage.bind(client);
+export const getChatMessages = client.getChatMessages.bind(client);
+export const sendChatMessage = client.sendChatMessage.bind(client);

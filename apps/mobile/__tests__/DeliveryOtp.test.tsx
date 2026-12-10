@@ -1,35 +1,51 @@
 import React from 'react';
-import { Alert } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 
 jest.mock('../services/api.ts', () => ({
   getDriverDashboard: jest.fn(),
-  respondToRideRequest: jest.fn(),
+  setDriverOnline: jest.fn(),
+  getDriverOpenOffers: jest.fn(),
+  getDriverJobs: jest.fn(),
+  getLedgerBalance: jest.fn(),
+  getMyVerificationDocuments: jest.fn(),
   driverAcceptOffer: jest.fn(),
   driverCounterOffer: jest.fn(),
-  getLedgerBalance: jest.fn(),
-  collectCash: jest.fn(),
+  transitionBooking: jest.fn(),
+  submitProofOfPickup: jest.fn(),
   submitProofOfDelivery: jest.fn(),
+  collectCash: jest.fn(),
+  getChatMessages: jest.fn(),
+  sendChatMessage: jest.fn(),
 }));
 
-import { submitProofOfDelivery } from '../services/api.ts';
+import * as api from '../services/api.ts';
 import driverReducer from '../store/slices/driverSlice.ts';
+import authReducer from '../store/slices/authSlice.ts';
 import DriverBookings from '../components/driver/DriverBookings.tsx';
 import { LanguageContext } from '../context/LanguageContext.tsx';
 import { ThemeProvider } from '../context/ThemeContext.tsx';
 import { themes } from '../theme.ts';
 import en from '../locales/en.json';
 
-const t = (key: string) => (en as Record<string, string>)[key] ?? key;
-const submit = submitProofOfDelivery as unknown as jest.Mock;
+const t = (key: string, ...args: (string | number)[]) =>
+  args.reduce<string>((acc, a, i) => acc.replace(`{${i}}`, String(a)), (en as Record<string, string>)[key] ?? key);
+const m = api as unknown as Record<string, jest.Mock>;
+const submit = m.submitProofOfDelivery;
+
+const job = (over: any = {}) => ({
+  id: 'job-1', status: 'IN_TRANSIT', updatedAt: '2026-12-09T00:00:00Z', pickupAddress: 'Gulberg', dropoffAddress: 'DHA',
+  pickupLat: 1, pickupLng: 2, dropoffLat: 3, dropoffLng: 4, pickupTime: null, customerFirstName: 'Hira', chatId: null,
+  fare: { amountMinor: 250000, currency: 'PKR' }, payment: { method: 'CASH', status: 'PENDING' }, cargo: null,
+  pickupProofSubmitted: true, deliveryProofSubmitted: false, ...over,
+});
 
 const textOf = (node: any): string =>
   (node.children ?? []).map((c: any) => (typeof c === 'string' ? c : textOf(c))).join('');
 
 async function mount() {
-  const store = configureStore({ reducer: { driver: driverReducer } });
+  const store = configureStore({ reducer: { driver: driverReducer, auth: authReducer }, preloadedState: { auth: { account: { id: 'drv', type: 'driver', name: 'Tariq', mobile: '0' }, view: 'DRIVER_HOME', status: 'succeeded', error: null } as any } });
   let renderer!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     renderer = ReactTestRenderer.create(
@@ -70,22 +86,20 @@ async function mount() {
   const modalVisible = () => root().findAll((n) => n.props.visible !== undefined && n.props.transparent === true)[0].props.visible as boolean;
   const screenText = () => JSON.stringify(renderer.toJSON());
   const toOtpModal = async () => {
-    await press(t('mark_arrived_pickup'));
-    await press(t('start_trip'));
-    await press(t('mark_arrived_delivery'));
     await press(t('complete_delivery_otp'));
   };
   return { press, tap, type, input, modalVisible, screenText, toOtpModal };
 }
 
 describe('driver delivery verification', () => {
-  let alert: jest.SpyInstance;
-
   beforeEach(() => {
-    jest.clearAllMocks();
-    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    Object.values(m).forEach((fn) => typeof fn?.mockReset === 'function' && fn.mockReset());
+    m.getDriverDashboard.mockResolvedValue({ isOnline: true, verificationStatus: 'APPROVED' });
+    m.getDriverOpenOffers.mockResolvedValue([]);
+    m.getLedgerBalance.mockResolvedValue({ balance: 0 });
+    m.getDriverJobs.mockResolvedValue({ active: [job()], recent: [] });
+    m.transitionBooking.mockResolvedValue({});
   });
-  afterEach(() => alert.mockRestore());
 
   it('opens the code dialog only at the delivery step, with a 6-digit numeric field', async () => {
     const ui = await mount();
@@ -109,7 +123,7 @@ describe('driver delivery verification', () => {
     await ui.type('12345');
     await ui.press(t('verify_and_complete'));
     expect(submit).not.toHaveBeenCalled();
-    expect(alert).toHaveBeenCalledWith(t('invalid_otp_title'), t('invalid_otp_desc'));
+    expect(ui.screenText()).toContain(t('invalid_otp_desc'));
     expect(ui.modalVisible()).toBe(true);
   });
 
@@ -119,11 +133,11 @@ describe('driver delivery verification', () => {
     await ui.toOtpModal();
     await ui.type('000000');
     await ui.press(t('verify_and_complete'));
-    expect(submit).toHaveBeenCalledWith('active-job-1', { otpCode: '000000' });
-    expect(alert).toHaveBeenCalledWith(t('delivery_not_verified_title'), 'Invalid OTP');
-    expect(alert).not.toHaveBeenCalledWith(t('delivery_verified_title'), expect.anything());
+    expect(submit).toHaveBeenCalledWith('job-1', { otpCode: '000000' });
+    expect(ui.screenText()).toContain('Invalid OTP');
+    expect(m.transitionBooking).not.toHaveBeenCalled();
     expect(ui.modalVisible()).toBe(true);
-    expect(ui.screenText()).not.toContain(t('delivered_pending_cash'));
+    expect(ui.screenText()).not.toContain(t('shipment_status_delivered'));
   });
 
   it('surfaces the lockout message when the attempt cap is hit', async () => {
@@ -132,7 +146,8 @@ describe('driver delivery verification', () => {
     await ui.toOtpModal();
     await ui.type('123456');
     await ui.press(t('verify_and_complete'));
-    expect(alert).toHaveBeenCalledWith(t('delivery_not_verified_title'), expect.stringContaining('Too many incorrect codes'));
+    expect(ui.screenText()).toContain('Too many incorrect codes');
+    expect(m.transitionBooking).not.toHaveBeenCalled();
     expect(ui.modalVisible()).toBe(true);
   });
 
@@ -142,9 +157,9 @@ describe('driver delivery verification', () => {
     await ui.toOtpModal();
     await ui.type('123456');
     await ui.press(t('verify_and_complete'));
-    expect(alert).toHaveBeenCalledWith(t('delivery_verified_title'), t('delivery_verified_desc'));
+    expect(submit).toHaveBeenCalledWith('job-1', { otpCode: '123456' });
+    expect(m.transitionBooking).toHaveBeenCalledWith('job-1', 'DELIVERED');
     expect(ui.modalVisible()).toBe(false);
-    expect(ui.screenText()).toContain(t('delivered_pending_cash'));
   });
 
   it('ignores a second tap while verification is in flight', async () => {
@@ -159,6 +174,5 @@ describe('driver delivery verification', () => {
       resolve({ id: 'pod-1' });
     });
     expect(submit).toHaveBeenCalledTimes(1);
-    expect(alert).toHaveBeenCalledWith(t('delivery_verified_title'), t('delivery_verified_desc'));
   });
 });

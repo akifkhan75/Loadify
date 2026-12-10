@@ -1,33 +1,36 @@
-import React, { useMemo } from 'react';
-import { Driver, DocumentStatus } from '../../types/types.ts';
+import React from 'react';
+import { ActivityIndicator, View } from 'react-native';
 import { useAppSelector, useAppDispatch } from '../../store/hooks.ts';
 import { logout } from '../../store/slices/authSlice.ts';
+import { loadDriverHome, resetDriver } from '../../store/slices/driverSlice.ts';
+import { usePolling } from '../../hooks/usePolling.ts';
 import WaitingForApproval from './WaitingForApproval.tsx';
-import DriverNavigator from '../../navigation/DriverNavigator.tsx'; // Import the new navigator
+import DriverNavigator from '../../navigation/DriverNavigator.tsx';
 
 const DriverHome: React.FC = () => {
     const { account } = useAppSelector(state => state.auth);
-    const driver = account as Driver;
+    const { verificationStatus, loaded } = useAppSelector(state => state.driver);
     const dispatch = useAppDispatch();
-    
-    const isApproved = useMemo(() => {
-        if (!driver || !driver.profile.documents) return false;
-        return Object.values(driver.profile.documents).every(doc => doc.status === DocumentStatus.APPROVED);
-    }, [driver]);
+
+    // Approval is decided by the server, never inferred on the device.
+    usePolling(() => dispatch(loadDriverHome()), 20000, !!account);
 
     const handleLogout = () => {
+        dispatch(resetDriver());
         dispatch(logout());
     };
 
-    if (!driver) {
-        return null; // Or a loading indicator
+    if (!account) return null;
+    if (!loaded) {
+        return (
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+                <ActivityIndicator />
+            </View>
+        );
     }
-
-    if (!isApproved) {
-        return <WaitingForApproval driver={driver} onLogout={handleLogout} />;
+    if (verificationStatus !== 'APPROVED') {
+        return <WaitingForApproval onLogout={handleLogout} />;
     }
-
-    // The DriverNavigator now handles all the views and the bottom bar.
     return <DriverNavigator />;
 };
 

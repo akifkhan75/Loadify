@@ -160,6 +160,11 @@ export class LoadifyApiClient {
         const res = await this.client.get('/v1/driver/dashboard');
         return res.data;
     }
+    /** The caller's submitted verification documents and their review status. */
+    async getMyVerificationDocuments() {
+        const res = await this.client.get('/v1/verifications/me');
+        return res.data;
+    }
     /** Only approved drivers may go online; the server refuses otherwise. */
     async setDriverOnline(isOnline) {
         const res = await this.client.patch('/v1/driver/status', { isOnline });
@@ -209,6 +214,7 @@ export class LoadifyApiClient {
     // ==========================================
     // Payments API
     // ==========================================
+    /** `amount` is optional and only compared against the server's own fare; it is never trusted. */
     async createPaymentIntent(shipmentId, method, amount) {
         const res = await this.client.post('/v1/payments/intent', { shipmentId, method, amount });
         return res.data;

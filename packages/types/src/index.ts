@@ -339,6 +339,14 @@ export interface ApiDriverOpenOffer {
     terms: { amountMinor: number; currency: string; proposedBy: string; proposedSchedule: string | null; expiresAt: string } | null;
 }
 
+export interface ApiVerificationDocument {
+    id: string;
+    documentType: string;
+    status: string;
+    rejectionReason?: string | null;
+    uploadedAt: string;
+}
+
 export interface ApiChatMessage {
     id: string;
     chatId: string;

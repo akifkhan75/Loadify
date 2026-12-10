@@ -1,12 +1,12 @@
 import { io, Socket } from 'socket.io-client';
-import { BASE_URL, client } from './api.ts';
+import { SOCKET_URL, client } from './api.ts';
 
 let socket: Socket | null = null;
 
 export function getTrackingSocket(): Socket {
   if (!socket) {
     const token = client.getAuthToken();
-    socket = io(BASE_URL, {
+    socket = io(SOCKET_URL, {
       transports: ['websocket'],
       autoConnect: false,
       auth: {

@@ -1,17 +1,16 @@
 import React, { useState } from 'react';
-import { View, Modal, Text, TextInput, TouchableOpacity, Image } from 'react-native';
+import { View, Modal, Text, TextInput, TouchableOpacity } from 'react-native';
 import styled from 'styled-components/native';
-import { Driver } from '../types/types.ts';
 import Icon from './common/Icon.tsx';
 import { useI18n } from '../hooks/useI18n.ts';
 import { useTheme } from '../hooks/useTheme.ts';
 
 interface RatingScreenProps {
-    driver: Driver;
+    driverName: string;
     onRate: (rating: number, review: string) => void;
 }
 
-const RatingScreen: React.FC<RatingScreenProps> = ({ driver, onRate }) => {
+const RatingScreen: React.FC<RatingScreenProps> = ({ driverName, onRate }) => {
     const { t } = useI18n();
     const { theme } = useTheme();
     const [rating, setRating] = useState(0);
@@ -22,9 +21,8 @@ const RatingScreen: React.FC<RatingScreenProps> = ({ driver, onRate }) => {
             <Overlay>
                 <Container>
                     <Handle />
-                    <Avatar source={{ uri: driver.photoUrl }} />
                     <Title>{t('rate_your_trip')}</Title>
-                    <Subtitle>{t('how_was_experience', driver.name)}</Subtitle>
+                    <Subtitle>{t('how_was_experience', driverName)}</Subtitle>
 
                     <StarsContainer>
                         {[1, 2, 3, 4, 5].map((star) => (
@@ -79,14 +77,6 @@ const Handle = styled(View)`
     margin-bottom: ${props => props.theme.spacing.m}px;
 `;
 
-const Avatar = styled(Image)`
-    width: 80px;
-    height: 80px;
-    border-radius: 40px;
-    border-width: 3px;
-    border-color: ${props => props.theme.colors.background};
-    margin-bottom: ${props => props.theme.spacing.m}px;
-`;
 
 const Title = styled(Text)`
     font-size: 22px;

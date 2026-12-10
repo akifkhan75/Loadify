@@ -1,4 +1,4 @@
-import { AuthResponse, AuthUser, ApiShipment, ApiQuote, ApiOffer, ApiTrackingLocation, ApiOrganization, ApiDashboard, ApiHandoverCodes, ApiOrganizationDetail, ApiRecurringTemplate, ApiImportBatch, ApiImportResult, ImportShipmentRow, ApiCustomerShipment, ApiShipmentOffer, ApiDriverJob, ApiDriverOpenOffer, ApiChatMessage, CreateShipmentInput } from '@loadify/types';
+import { AuthResponse, AuthUser, ApiShipment, ApiQuote, ApiOffer, ApiTrackingLocation, ApiOrganization, ApiDashboard, ApiHandoverCodes, ApiOrganizationDetail, ApiRecurringTemplate, ApiImportBatch, ApiImportResult, ImportShipmentRow, ApiCustomerShipment, ApiShipmentOffer, ApiDriverJob, ApiDriverOpenOffer, ApiChatMessage, ApiVerificationDocument, CreateShipmentInput } from '@loadify/types';
 export declare class LoadifyApiClient {
     private client;
     private token;
@@ -59,6 +59,8 @@ export declare class LoadifyApiClient {
         isOnline: boolean;
         verificationStatus: string | null;
     }>;
+    /** The caller's submitted verification documents and their review status. */
+    getMyVerificationDocuments(): Promise<ApiVerificationDocument[]>;
     /** Only approved drivers may go online; the server refuses otherwise. */
     setDriverOnline(isOnline: boolean): Promise<{
         isOnline: boolean;
@@ -92,7 +94,8 @@ export declare class LoadifyApiClient {
         photos?: string[];
         signatureUrl?: string;
     }): Promise<any>;
-    createPaymentIntent(shipmentId: string, method: 'CASH' | 'ONLINE', amount: number): Promise<any>;
+    /** `amount` is optional and only compared against the server's own fare; it is never trusted. */
+    createPaymentIntent(shipmentId: string, method: 'CASH' | 'ONLINE', amount?: number): Promise<any>;
     collectCash(shipmentId: string): Promise<any>;
     getLedgerBalance(): Promise<{
         balance: number;

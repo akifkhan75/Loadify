@@ -1,167 +1,219 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import { BookingStatus, ServiceLevel, BookingSchedule, AvailableDriver, RideInfoFromAI, Language } from '../../types/types.ts';
-import { parseRideRequestWithAI, findDrivers, confirmBooking } from '../../services/api.ts';
+import type { ApiCustomerShipment, ApiHandoverCodes, ApiShipmentOffer, ApiTrackingLocation } from '@loadify/types';
+import {
+  createShipment,
+  requestQuote,
+  confirmShipment,
+  getMyShipments,
+  getMyShipment,
+  getShipmentOffers,
+  userAcceptOffer,
+  getHandoverCodes,
+  getLatestLocation,
+  createReview,
+} from '../../services/api.ts';
+import {
+  BookingDraft,
+  Pin,
+  draftToInput,
+  emptyDraft,
+  LIVE_STATUSES,
+  pickActiveShipment,
+  validateDraft,
+} from '../../services/journey.ts';
 
-interface BookingState {
-    status: BookingStatus;
-    pickup: string;
-    dropoff: string;
-    aiPrompt: string;
-    selectedVehicleId: string | null;
-    serviceLevel: ServiceLevel;
-    schedule: BookingSchedule;
-    availableDrivers: AvailableDriver[];
-    selectedOffer: AvailableDriver | null;
-    confirmedDriver: (AvailableDriver & { mobile: string }) | null;
-    error: string | null;
-    searchStatus: 'idle' | 'loading' | 'succeeded' | 'failed';
+export interface BookingState {
+  draft: BookingDraft;
+  /** Created on the server but not yet quoted/confirmed (so a retry resumes instead of duplicating). */
+  pendingShipmentId: string | null;
+  shipment: ApiCustomerShipment | null;
+  offers: ApiShipmentOffer[];
+  handoverCodes: ApiHandoverCodes | null;
+  driverLocation: ApiTrackingLocation | null;
+  submitting: boolean;
+  accepting: string | null;
+  restoring: boolean;
+  reviewSubmitted: boolean;
+  error: string | null;
 }
 
 const initialState: BookingState = {
-    status: BookingStatus.INPUT,
-    pickup: '',
-    dropoff: '',
-    aiPrompt: '',
-    selectedVehicleId: null,
-    serviceLevel: ServiceLevel.MOVE_ONLY,
-    schedule: { type: 'now' },
-    availableDrivers: [],
-    selectedOffer: null,
-    confirmedDriver: null,
-    error: null,
-    searchStatus: 'idle',
+  draft: emptyDraft(),
+  pendingShipmentId: null,
+  shipment: null,
+  offers: [],
+  handoverCodes: null,
+  driverLocation: null,
+  submitting: false,
+  accepting: null,
+  restoring: false,
+  reviewSubmitted: false,
+  error: null,
 };
 
-export const fetchRideFromAI = createAsyncThunk('booking/fetchRideFromAI', async ({ prompt, language }: { prompt: string; language: Language, userId?: string }, { dispatch, rejectWithValue }) => {
-    try {
-        const rideInfo = await parseRideRequestWithAI(prompt, language);
-        if(rideInfo.vehicleType !== 'Unknown'){
-            dispatch(setRideDetailsFromAI(rideInfo));
-            // The searchForDrivers thunk will be dispatched from the component after AI results are back.
-            // This avoids a nested thunk call and keeps logic cleaner.
-            return rideInfo; 
-        } else {
-             return rejectWithValue("Could not determine vehicle from AI request.");
-        }
-    } catch (error: any) {
-        const message = error.response?.data?.message || error.message || 'Failed to parse request.';
-        return rejectWithValue(message);
+export const messageOf = (error: any, fallback: string): string => {
+  const m = error?.response?.data?.message;
+  if (typeof m === 'string' && m) return m;
+  if (Array.isArray(m) && typeof m[0] === 'string') return m[0];
+  return error?.message || fallback;
+};
+
+type SubmitFailure = { message: string; shipmentId: string | null };
+
+/**
+ * create -> quote -> confirm. If it fails part-way the shipment id is kept, so the next attempt continues
+ * from the quote step instead of creating a second shipment (quote and confirm are safe to repeat).
+ */
+export const submitBooking = createAsyncThunk<
+  ApiCustomerShipment,
+  void,
+  { state: { booking: BookingState }; rejectValue: SubmitFailure }
+>('booking/submit', async (_, { getState, rejectWithValue }) => {
+  const { draft, pendingShipmentId } = getState().booking;
+  const validation = validateDraft(draft);
+  if (!validation.ok && !pendingShipmentId) {
+    return rejectWithValue({ message: Object.values(validation.errors)[0] as string, shipmentId: null });
+  }
+
+  let id = pendingShipmentId;
+  try {
+    if (!id) {
+      const created = await createShipment(draftToInput(draft));
+      id = created.id;
     }
+    await requestQuote(id);
+    await confirmShipment(id);
+    return await getMyShipment(id);
+  } catch (error: any) {
+    return rejectWithValue({ message: messageOf(error, 'Could not create your booking'), shipmentId: id });
+  }
 });
 
-export const searchForDrivers = createAsyncThunk('booking/searchForDrivers', async ({ vehicleId, schedule, serviceLevel, userId }: { vehicleId: string; schedule: BookingSchedule; serviceLevel: ServiceLevel, userId: string }, { rejectWithValue }) => {
-    try {
-        const drivers = await findDrivers(vehicleId, schedule, serviceLevel, userId);
-        return drivers;
-    } catch (error: any) {
-        const message = error.response?.data?.message || error.message || 'Failed to find drivers.';
-        return rejectWithValue(message);
-    }
-});
+export interface JourneySnapshot {
+  shipment: ApiCustomerShipment;
+  offers: ApiShipmentOffer[];
+  handoverCodes: ApiHandoverCodes | null;
+  driverLocation: ApiTrackingLocation | null;
+}
 
-export const confirmRideBooking = createAsyncThunk('booking/confirmRideBooking', async (offer: AvailableDriver, { rejectWithValue }) => {
+/** One poll: the shipment, plus whatever the current stage needs. Side data failing never hides the shipment. */
+export const refreshJourney = createAsyncThunk<JourneySnapshot, string, { rejectValue: string }>(
+  'booking/refresh',
+  async (shipmentId, { rejectWithValue }) => {
     try {
-        const { bookingId, driver } = await confirmBooking(offer);
-        return { bookingId, driver };
+      const shipment = await getMyShipment(shipmentId);
+      const awaitingOffers = shipment.status === 'PENDING' && !!shipment.quote;
+      const live = (LIVE_STATUSES as readonly string[]).includes(shipment.status);
+      const [offers, handoverCodes, driverLocation] = await Promise.all([
+        awaitingOffers ? getShipmentOffers(shipmentId) : Promise.resolve([] as ApiShipmentOffer[]),
+        live ? getHandoverCodes(shipmentId).catch(() => null) : Promise.resolve(null),
+        live ? getLatestLocation(shipmentId).catch(() => null) : Promise.resolve(null),
+      ]);
+      return { shipment, offers, handoverCodes, driverLocation };
     } catch (error: any) {
-        const message = error.response?.data?.message || error.message || 'Failed to confirm booking.';
-        return rejectWithValue(message);
+      return rejectWithValue(messageOf(error, 'Could not refresh your booking'));
     }
+  },
+);
+
+export const acceptOffer = createAsyncThunk<void, string, { state: { booking: BookingState }; rejectValue: string }>(
+  'booking/acceptOffer',
+  async (offerId, { getState, dispatch, rejectWithValue }) => {
+    try {
+      await userAcceptOffer(offerId);
+    } catch (error: any) {
+      return rejectWithValue(messageOf(error, 'Could not accept this offer'));
+    }
+    const id = getState().booking.shipment?.id;
+    if (id) await dispatch(refreshJourney(id));
+  },
+);
+
+/** On app start: pick up the newest in-progress shipment from the server. */
+export const restoreJourney = createAsyncThunk<void, void, { rejectValue: string }>(
+  'booking/restore',
+  async (_, { dispatch, rejectWithValue }) => {
+    try {
+      const active = pickActiveShipment(await getMyShipments());
+      if (active) await dispatch(refreshJourney(active.id));
+    } catch (error: any) {
+      return rejectWithValue(messageOf(error, 'Could not load your bookings'));
+    }
+  },
+);
+
+export const submitReview = createAsyncThunk<
+  void,
+  { rating: number; comment?: string },
+  { state: { booking: BookingState }; rejectValue: string }
+>('booking/review', async ({ rating, comment }, { getState, rejectWithValue }) => {
+  const shipment = getState().booking.shipment;
+  const revieweeId = shipment?.driver?.accountId;
+  if (!shipment || !revieweeId) return rejectWithValue('There is no driver to review for this shipment');
+  try {
+    await createReview({ shipmentId: shipment.id, revieweeId, rating, comment });
+  } catch (error: any) {
+    return rejectWithValue(messageOf(error, 'Could not submit your review'));
+  }
 });
 
 const bookingSlice = createSlice({
-    name: 'booking',
-    initialState,
-    reducers: {
-        setPickup: (state, action: PayloadAction<string>) => { state.pickup = action.payload; },
-        setDropoff: (state, action: PayloadAction<string>) => { state.dropoff = action.payload; },
-        setAiPrompt: (state, action: PayloadAction<string>) => { state.aiPrompt = action.payload; },
-        setSelectedVehicleId: (state, action: PayloadAction<string | null>) => { state.selectedVehicleId = action.payload; },
-        setServiceLevel: (state, action: PayloadAction<ServiceLevel>) => { state.serviceLevel = action.payload; },
-        setSchedule: (state, action: PayloadAction<BookingSchedule>) => { state.schedule = action.payload; },
-        selectOffer: (state, action: PayloadAction<AvailableDriver | null>) => {
-            state.selectedOffer = action.payload;
-            state.status = action.payload ? BookingStatus.CONFIRMING_BOOKING : BookingStatus.SHOWING_DRIVERS;
-        },
-        resetBooking: (state) => {
-            Object.assign(state, initialState);
-        },
-        setRideDetailsFromAI: (state, action: PayloadAction<RideInfoFromAI>) => {
-            state.pickup = action.payload.pickup;
-            state.dropoff = action.payload.dropoff;
-            state.selectedVehicleId = action.payload.vehicleType;
-        },
-        goToDriverList: (state) => {
-            state.status = BookingStatus.SHOWING_DRIVERS;
-        }
+  name: 'booking',
+  initialState,
+  reducers: {
+    setPickupAddress: (s, a: PayloadAction<string>) => { s.draft.pickupAddress = a.payload; s.pendingShipmentId = null; },
+    setDropoffAddress: (s, a: PayloadAction<string>) => { s.draft.dropoffAddress = a.payload; s.pendingShipmentId = null; },
+    setPin: (s, a: PayloadAction<{ which: 'pickup' | 'dropoff'; pin: Pin }>) => {
+      if (a.payload.which === 'pickup') s.draft.pickupPin = a.payload.pin;
+      else s.draft.dropoffPin = a.payload.pin;
+      s.pendingShipmentId = null;
     },
-    extraReducers: (builder) => {
-        builder
-            // AI Search
-            .addCase(fetchRideFromAI.pending, (state) => {
-                state.status = BookingStatus.SEARCHING;
-                state.searchStatus = 'loading';
-                state.error = null;
-            })
-            .addCase(fetchRideFromAI.fulfilled, () => {
-                // The search itself is triggered separately now, so we just wait here.
-                // The status remains SEARCHING until the searchForDrivers thunk completes.
-            })
-            .addCase(fetchRideFromAI.rejected, (state, action) => {
-                state.status = BookingStatus.ERROR;
-                state.searchStatus = 'failed';
-                state.error = action.payload as string;
-            })
-             // Manual Search
-            .addCase(searchForDrivers.pending, (state) => {
-                state.status = BookingStatus.SEARCHING;
-                state.searchStatus = 'loading';
-                state.availableDrivers = [];
-                state.confirmedDriver = null;
-                state.selectedOffer = null;
-                state.error = null;
-            })
-            .addCase(searchForDrivers.fulfilled, (state, action) => {
-                state.availableDrivers = action.payload;
-                state.status = action.payload.length > 0 ? BookingStatus.SHOWING_DRIVERS : BookingStatus.ERROR;
-                state.searchStatus = 'succeeded';
-                 if(action.payload.length === 0) {
-                    state.error = "No drivers found for this request.";
-                }
-            })
-            .addCase(searchForDrivers.rejected, (state, action) => {
-                state.status = BookingStatus.ERROR;
-                state.searchStatus = 'failed';
-                state.error = action.payload as string;
-            })
-            // Confirm Booking
-            .addCase(confirmRideBooking.pending, () => {
-                // You can add a specific loading state for confirmation if needed
-            })
-            .addCase(confirmRideBooking.fulfilled, (state, action) => {
-                state.confirmedDriver = action.payload.driver;
-                state.status = BookingStatus.DRIVER_CONFIRMED;
-            })
-            .addCase(confirmRideBooking.rejected, (state, action) => {
-                state.status = BookingStatus.SHOWING_DRIVERS;
-                state.error = action.payload as string;
-                // Maybe show an alert here in the component
-            });
-    }
+    setWeightKg: (s, a: PayloadAction<string>) => { s.draft.weightKg = a.payload; s.pendingShipmentId = null; },
+    setDescription: (s, a: PayloadAction<string>) => { s.draft.description = a.payload; s.pendingShipmentId = null; },
+    clearError: (s) => { s.error = null; },
+    resetBooking: () => initialState,
+  },
+  extraReducers: (builder) => {
+    builder
+      .addCase(submitBooking.pending, (s) => { s.submitting = true; s.error = null; })
+      .addCase(submitBooking.fulfilled, (s, a) => {
+        s.submitting = false;
+        s.shipment = a.payload;
+        s.offers = [];
+        s.pendingShipmentId = null;
+        s.draft = emptyDraft();
+      })
+      .addCase(submitBooking.rejected, (s, a) => {
+        s.submitting = false;
+        s.error = a.payload?.message ?? a.error.message ?? 'Could not create your booking';
+        if (a.payload?.shipmentId) s.pendingShipmentId = a.payload.shipmentId;
+      })
+      .addCase(refreshJourney.fulfilled, (s, a) => {
+        s.shipment = a.payload.shipment;
+        s.offers = a.payload.offers;
+        s.handoverCodes = a.payload.handoverCodes;
+        s.driverLocation = a.payload.driverLocation;
+      })
+      .addCase(refreshJourney.rejected, (s, a) => { s.error = a.payload ?? 'Could not refresh your booking'; })
+      .addCase(acceptOffer.pending, (s, a) => { s.accepting = a.meta.arg; s.error = null; })
+      .addCase(acceptOffer.fulfilled, (s) => { s.accepting = null; })
+      .addCase(acceptOffer.rejected, (s, a) => { s.accepting = null; s.error = a.payload ?? 'Could not accept this offer'; })
+      .addCase(restoreJourney.pending, (s) => { s.restoring = true; })
+      .addCase(restoreJourney.fulfilled, (s) => { s.restoring = false; })
+      .addCase(restoreJourney.rejected, (s, a) => { s.restoring = false; s.error = a.payload ?? null; })
+      .addCase(submitReview.fulfilled, (s) => { s.reviewSubmitted = true; })
+      .addCase(submitReview.rejected, (s, a) => { s.error = a.payload ?? 'Could not submit your review'; });
+  },
 });
 
 export const {
-    setPickup,
-    setDropoff,
-    setAiPrompt,
-    setSelectedVehicleId,
-    setServiceLevel,
-    setSchedule,
-    selectOffer,
-    resetBooking,
-    setRideDetailsFromAI,
-    goToDriverList,
+  setPickupAddress,
+  setDropoffAddress,
+  setPin,
+  setWeightKg,
+  setDescription,
+  clearError,
+  resetBooking,
 } = bookingSlice.actions;
-
 
 export default bookingSlice.reducer;

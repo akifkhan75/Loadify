@@ -1,69 +1,62 @@
-import React, { useState, useEffect } from 'react';
-import { View, Switch, ActivityIndicator, FlatList, Text, TouchableOpacity, Modal, TextInput, Alert } from 'react-native';
-import { Driver, RideRequest } from '../../types/types.ts';
+import React, { useEffect, useState } from 'react';
+import { View, Switch, ActivityIndicator, FlatList, Text, TouchableOpacity, Modal, TextInput } from 'react-native';
+import type { ApiDriverOpenOffer } from '@loadify/types';
 import { useAppDispatch, useAppSelector } from '../../store/hooks.ts';
-import { fetchDashboard, respondToRequest, toggleOnlineStatus } from '../../store/slices/driverSlice.ts';
-import ChatModal from '../ChatModal.tsx';
+import {
+    loadDriverHome, changeOnlineStatus, acceptOpenOffer, counterOpenOffer, clearDriverError,
+} from '../../store/slices/driverSlice.ts';
 import { useI18n } from '../../hooks/useI18n.ts';
+import { usePolling } from '../../hooks/usePolling.ts';
+import { formatMoney } from '../../services/money.ts';
+import { parseMoneyInput, toMinorUnits } from '../../services/money.ts';
 import styled from 'styled-components/native';
 import { useTheme } from '../../hooks/useTheme.ts';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import DriverLanguageToggle from '../common/DriverLanguageToggle.tsx';
 
-type ChatTarget = { id: string; name: string, chatId: string };
-
-const RideRequestCard = ({
-    request,
-    onChat: _onChat,
-    onAccept,
-    onReject,
-    onCounter
+const OfferCard = ({
+    offer, busy, onAccept, onCounter,
 }: {
-    request: RideRequest;
-    onChat?: (chatTarget: ChatTarget) => void;
-    onAccept: (request: RideRequest) => void;
-    onReject: (request: RideRequest) => void;
-    onCounter: (request: RideRequest) => void;
+    offer: ApiDriverOpenOffer;
+    busy: boolean;
+    onAccept: (o: ApiDriverOpenOffer) => void;
+    onCounter: (o: ApiDriverOpenOffer) => void;
 }) => {
     const { t } = useI18n();
     return (
         <CardContainer>
-             <CardHeader>
+            <CardHeader>
                 <View>
-                    <FareText>Rs. {request.fare}</FareText>
-                    <RouteMetaText>
-                        🛣️ {request.distanceKm ? `${request.distanceKm} km` : '28 km'} • {request.estimatedDuration || '~45 mins'}
-                    </RouteMetaText>
+                    <FareText>{offer.terms ? formatMoney(offer.terms.amountMinor, offer.terms.currency) : '—'}</FareText>
+                    {offer.terms ? <RouteMetaText>{t('offer_valid_for_driver', new Date(offer.terms.expiresAt).toLocaleString())}</RouteMetaText> : null}
                 </View>
                 <BadgeContainer>
-                    <VehicleText>{request.vehicle}</VehicleText>
-                    <ScheduleBadge>{request.schedule || t('immediate')}</ScheduleBadge>
+                    <ScheduleBadge>{offer.pickupTime ? new Date(offer.pickupTime).toLocaleString() : t('immediate')}</ScheduleBadge>
                 </BadgeContainer>
-             </CardHeader>
-             <LocationInfo>
+            </CardHeader>
+            <LocationInfo>
                 <LocationRow>
                     <LocationLabel>{t('from')}:</LocationLabel>
-                    <LocationText>{request.from}</LocationText>
+                    <LocationText>{offer.pickupAddress ?? `${offer.pickupLat?.toFixed(4)}, ${offer.pickupLng?.toFixed(4)}`}</LocationText>
                 </LocationRow>
                 <LocationRow style={{ marginTop: 4 }}>
                     <LocationLabel>{t('to')}:</LocationLabel>
-                    <LocationText>{request.to}</LocationText>
+                    <LocationText>{offer.dropoffAddress ?? `${offer.dropoffLat?.toFixed(4)}, ${offer.dropoffLng?.toFixed(4)}`}</LocationText>
                 </LocationRow>
-             </LocationInfo>
-             <CargoRow>
-                 <CargoText>📦 {t('cargo')}: {request.cargoDescription || t('commercial_freight')} ({request.weightKg ? `${request.weightKg.toLocaleString()} kg` : '1,500 kg'})</CargoText>
-             </CargoRow>
-             <CardActions>
-                <ActionButton color="reject" onPress={() => onReject(request)}>
-                    <ActionButtonText color="reject">{t('reject')}</ActionButtonText>
-                </ActionButton>
-                <ActionButton color="counter" onPress={() => onCounter(request)}>
+            </LocationInfo>
+            {offer.cargo ? (
+                <CargoRow>
+                    <CargoText>📦 {t('cargo')}: {offer.cargo.type} ({offer.cargo.weightKg.toLocaleString()} kg)</CargoText>
+                </CargoRow>
+            ) : null}
+            <CardActions>
+                <ActionButton color="counter" disabled={busy} onPress={() => onCounter(offer)}>
                     <ActionButtonText color="counter">{t('propose')}</ActionButtonText>
                 </ActionButton>
-                <ActionButton color="accept" onPress={() => onAccept(request)}>
-                    <ActionButtonText color="accept">{t('accept')}</ActionButtonText>
+                <ActionButton color="accept" disabled={busy} onPress={() => onAccept(offer)}>
+                    {busy ? <ActivityIndicator size="small" /> : <ActionButtonText color="accept">{t('accept')}</ActionButtonText>}
                 </ActionButton>
-             </CardActions>
+            </CardActions>
         </CardContainer>
     );
 };
@@ -73,90 +66,74 @@ const DriverDashboard: React.FC = () => {
     const { theme } = useTheme();
     const dispatch = useAppDispatch();
     const { account } = useAppSelector(state => state.auth);
-    const driver = account as Driver;
-    const { isOnline, requests, status } = useAppSelector(state => state.driver);
-    const isLoading = status === 'loading';
+    const { isOnline, offers, loading, loaded, busy, error, verificationStatus } = useAppSelector(state => state.driver);
 
-    const [isChatOpen, setIsChatOpen] = useState(false);
-    const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
-    const [counterTarget, setCounterTarget] = useState<RideRequest | null>(null);
+    const [counterTarget, setCounterTarget] = useState<ApiDriverOpenOffer | null>(null);
     const [counterFare, setCounterFare] = useState('');
+    const [counterError, setCounterError] = useState<string | null>(null);
 
-    useEffect(() => {
-        if (driver?.id) {
-            dispatch(fetchDashboard(driver.id));
-        }
-    }, [driver?.id, dispatch]);
-    
-    if (!driver) return null;
+    usePolling(() => dispatch(loadDriverHome()), 15000, !!account);
+    useEffect(() => () => { dispatch(clearDriverError()); }, [dispatch]);
 
-    const handleAccept = (req: RideRequest) => {
-        dispatch(respondToRequest({ requestId: req.id, response: 'accepted' }));
-        Alert.alert(t('ride_accepted'), t('ride_added_to_bookings'));
+    if (!account) return null;
+    const approved = verificationStatus === 'APPROVED';
+
+    const openCounter = (o: ApiDriverOpenOffer) => {
+        setCounterTarget(o);
+        setCounterError(null);
+        setCounterFare(o.terms ? String(o.terms.amountMinor / 100) : '');
     };
 
-    const handleReject = (req: RideRequest) => {
-        dispatch(respondToRequest({ requestId: req.id, response: 'rejected' }));
-    };
-
-    const handleOpenCounter = (req: RideRequest) => {
-        setCounterTarget(req);
-        setCounterFare(req.fare.toString());
-    };
-
-    const handleSubmitCounter = () => {
-        if (!counterTarget) return;
-        const parsed = parseInt(counterFare, 10);
-        if (isNaN(parsed) || parsed <= 0) {
-            Alert.alert(t('invalid_fare_title'), t('invalid_fare_desc'));
+    const submitCounter = async () => {
+        if (!counterTarget?.terms) return;
+        const major = parseMoneyInput(counterFare);
+        if (major === null) {
+            setCounterError(t('invalid_fare_desc'));
             return;
         }
-        dispatch(respondToRequest({
-            requestId: counterTarget.id,
-            response: 'offer_sent',
-            newFare: parsed
-        }));
+        const amountMinor = toMinorUnits(major, counterTarget.terms.currency);
+        const offerId = counterTarget.id;
         setCounterTarget(null);
-        Alert.alert(t('offer_sent'), t('counter_submitted_desc', `Rs. ${parsed.toLocaleString()}`));
+        await dispatch(counterOpenOffer({ offerId, amountMinor }));
     };
 
     return (
         <Container edges={['top', 'bottom']}>
             <Header>
                 <View style={{ flex: 1, marginRight: 8 }}>
-                    <WelcomeText>{t('welcome_back', driver.name ? driver.name.split(' ')[0] : 'Driver')}</WelcomeText>
+                    <WelcomeText>{t('welcome_back', account.name ? account.name.split(' ')[0] : 'Driver')}</WelcomeText>
                     <StatusText isOnline={isOnline}>{isOnline ? t('you_are_online') : t('you_are_offline')}</StatusText>
                 </View>
                 <HeaderActions>
                     <DriverLanguageToggle style={{ marginRight: 8 }} />
                     <Switch
                         value={isOnline}
-                        onValueChange={() => { dispatch(toggleOnlineStatus()); }}
+                        disabled={!approved || busy === 'status'}
+                        onValueChange={(v) => { dispatch(changeOnlineStatus(v)); }}
                         trackColor={{ false: "#767577", true: theme.colors.primary }}
                         thumbColor={"#f4f3f4"}
                     />
                 </HeaderActions>
             </Header>
+            {error ? <EmptyText style={{ color: '#c0392b', paddingHorizontal: 16 }}>{error}</EmptyText> : null}
             <FlatList
-                data={requests}
-                keyExtractor={(item) => item.id.toString()}
-                renderItem={({item}) => (
-                    <RideRequestCard
-                        request={item}
-                        onChat={(target) => {
-                            setChatTarget(target);
-                            setIsChatOpen(true);
-                        }}
-                        onAccept={handleAccept}
-                        onReject={handleReject}
-                        onCounter={handleOpenCounter}
+                data={approved ? offers : []}
+                keyExtractor={(item) => item.id}
+                renderItem={({ item }) => (
+                    <OfferCard
+                        offer={item}
+                        busy={busy === item.id}
+                        onAccept={(o) => { dispatch(acceptOpenOffer(o.id)); }}
+                        onCounter={openCounter}
                     />
                 )}
                 ListHeaderComponent={<ListHeaderText>{t('incoming_requests')}</ListHeaderText>}
                 ListEmptyComponent={
                     <EmptyContainer>
-                        {isLoading ? (
+                        {loading && !loaded ? (
                             <ActivityIndicator size="large" color={theme.colors.primary} />
+                        ) : !approved ? (
+                            <EmptyText>{t(verificationStatus === 'REJECTED' ? 'approval_rejected_desc' : 'approval_pending_desc')}</EmptyText>
                         ) : (
                             <EmptyText>{isOnline ? t('no_new_requests') : t('go_online_to_receive_requests')}</EmptyText>
                         )}
@@ -164,23 +141,13 @@ const DriverDashboard: React.FC = () => {
                 }
                 contentContainerStyle={{paddingHorizontal: 16}}
             />
-            {isChatOpen && chatTarget && (
-                <ChatModal 
-                    isVisible={isChatOpen} 
-                    onClose={() => setIsChatOpen(false)}
-                    chatId={chatTarget.chatId}
-                    currentUserId={driver.id}
-                    otherUserName={chatTarget.name}
-                />
-            )}
 
-            {/* Counter-Offer Modal */}
             <Modal visible={!!counterTarget} transparent animationType="fade">
                 <ModalOverlay>
                     <ModalCard>
                         <ModalTitle>{t('counter_offer')}</ModalTitle>
                         <Text style={{ color: '#666', marginBottom: 12 }}>
-                            {t('original_fare', counterTarget?.fare ? `Rs. ${counterTarget.fare.toLocaleString()}` : '0')}
+                            {counterTarget?.terms ? t('original_fare', formatMoney(counterTarget.terms.amountMinor, counterTarget.terms.currency)) : ''}
                         </Text>
                         <CounterInput
                             value={counterFare}
@@ -188,11 +155,12 @@ const DriverDashboard: React.FC = () => {
                             keyboardType="numeric"
                             placeholder={t('proposed_fare_placeholder')}
                         />
+                        {counterError ? <Text style={{ color: '#c0392b', marginTop: 6 }}>{counterError}</Text> : null}
                         <ModalActions>
                             <ModalButton onPress={() => setCounterTarget(null)}>
                                 <ModalButtonText>{t('cancel')}</ModalButtonText>
                             </ModalButton>
-                            <ModalButton primary onPress={handleSubmitCounter}>
+                            <ModalButton primary onPress={submitCounter}>
                                 <ModalButtonText primary>{t('send_offer')}</ModalButtonText>
                             </ModalButton>
                         </ModalActions>
