@@ -19,6 +19,28 @@ const RECENT_LIMIT = 5;
 
 const MAX_REPORTED_FAILURES = 50;
 const MAX_ACTIVE_TEMPLATES = 50;
+const ORG_SHIPMENT_LIMIT = 200;
+
+export function toShipmentRow(s: any) {
+  const money = s.payment ?? s.quote ?? null;
+  const person = s.driver?.account;
+  const driverName = person ? [person.firstName, person.lastName].filter(Boolean).join(' ') || null : null;
+  return {
+    id: s.id,
+    status: s.status,
+    pickupAddress: s.pickupAddress ?? null,
+    dropoffAddress: s.dropoffAddress ?? null,
+    pickupLat: s.pickupLat ?? null,
+    pickupLng: s.pickupLng ?? null,
+    dropoffLat: s.dropoffLat ?? null,
+    dropoffLng: s.dropoffLng ?? null,
+    pickupTime: s.pickupTime ?? null,
+    updatedAt: s.updatedAt,
+    driverName,
+    fare: money ? { amountMinor: money.amount, currency: money.currency } : null,
+    cargo: s.cargoProfile ? { type: s.cargoProfile.cargoType, weightKg: s.cargoProfile.weight } : null,
+  };
+}
 
 @Injectable()
 export class BusinessService {
@@ -220,26 +242,7 @@ export class BusinessService {
       }),
     ]);
 
-    const toRow = (s: any) => {
-      const money = s.payment ?? s.quote ?? null;
-      const person = s.driver?.account;
-      const driverName = person ? [person.firstName, person.lastName].filter(Boolean).join(' ') || null : null;
-      return {
-        id: s.id,
-        status: s.status,
-        pickupAddress: s.pickupAddress ?? null,
-        dropoffAddress: s.dropoffAddress ?? null,
-        pickupLat: s.pickupLat ?? null,
-        pickupLng: s.pickupLng ?? null,
-        dropoffLat: s.dropoffLat ?? null,
-        dropoffLng: s.dropoffLng ?? null,
-        pickupTime: s.pickupTime ?? null,
-        updatedAt: s.updatedAt,
-        driverName,
-        fare: money ? { amountMinor: money.amount, currency: money.currency } : null,
-        cargo: s.cargoProfile ? { type: s.cargoProfile.cargoType, weightKg: s.cargoProfile.weight } : null,
-      };
-    };
+    const toRow = toShipmentRow;
 
     return {
       generatedAt: now,
@@ -263,11 +266,18 @@ export class BusinessService {
     const userProfiles = await this.prisma.userProfile.findMany({ where: { accountId: { in: memberAccountIds } } });
     const userProfileIds = userProfiles.map(p => p.id);
 
+    // Only the fields the portal shows: fare, cargo, driver's name. Never handover codes or driver contact details.
     const shipments = await this.prisma.shipment.findMany({
       where: { userId: { in: userProfileIds } },
-      orderBy: { createdAt: 'desc' }
+      orderBy: { createdAt: 'desc' },
+      take: ORG_SHIPMENT_LIMIT,
+      include: {
+        driver: { select: { account: { select: { firstName: true, lastName: true } } } },
+        quote: { select: { amount: true, currency: true } },
+        payment: { select: { amount: true, currency: true } },
+        cargoProfile: { select: { cargoType: true, weight: true } },
+      },
     });
-    // Handover codes belong to the shipment owner only, not to every organization member.
-    return shipments.map((s) => stripShipmentSecrets(s));
+    return shipments.map(toShipmentRow);
   }
 }

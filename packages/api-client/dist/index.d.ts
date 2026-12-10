@@ -1,4 +1,4 @@
-import { AuthResponse, AuthUser, ApiShipment, ApiQuote, ApiOffer, ApiTrackingLocation, ApiOrganization, ApiDashboard, ApiHandoverCodes, ApiOrganizationDetail, ApiRecurringTemplate, ApiImportBatch, ApiImportResult, ImportShipmentRow, ApiCustomerShipment, ApiShipmentOffer, ApiDriverJob, ApiDriverOpenOffer, ApiChatMessage, ApiVerificationDocument, ApiVehicleCategory, ApiParsedBooking, CreateShipmentInput } from '@loadify/types';
+import { AuthResponse, AuthUser, ApiShipment, ApiQuote, ApiOffer, ApiTrackingLocation, ApiOrganization, ApiDashboard, ApiHandoverCodes, ApiOrganizationDetail, ApiRecurringTemplate, ApiImportBatch, ApiImportResult, ImportShipmentRow, ApiCustomerShipment, ApiShipmentOffer, ApiDriverJob, ApiDriverOpenOffer, ApiChatMessage, ApiVerificationDocument, ApiDashboardShipment, ApiVehicleCategory, ApiParsedBooking, CreateShipmentInput } from '@loadify/types';
 export declare class LoadifyApiClient {
     private client;
     private token;
@@ -139,7 +139,7 @@ export declare class LoadifyApiClient {
     getBusinessImports(orgId: string): Promise<ApiImportBatch[]>;
     createRecurringTemplate(orgId: string, cronExpression: string, payloadTemplate: any): Promise<any>;
     getRecurringTemplates(orgId: string): Promise<ApiRecurringTemplate[]>;
-    getBusinessShipments(orgId: string): Promise<any[]>;
+    getBusinessShipments(orgId: string): Promise<ApiDashboardShipment[]>;
     getChatMessages(chatId: string): Promise<ApiChatMessage[]>;
     sendChatMessage(chatId: string, text: string): Promise<ApiChatMessage>;
 }

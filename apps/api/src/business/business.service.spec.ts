@@ -128,7 +128,7 @@ describe('BusinessService', () => {
     prisma.shipment.findMany.mockResolvedValue([]);
     await service.getOrgShipments('o1', 'a1');
     expect(prisma.userProfile.findMany).toHaveBeenCalledWith({ where: { accountId: { in: ['a1', 'a2'] } } });
-    expect(prisma.shipment.findMany).toHaveBeenCalledWith({ where: { userId: { in: ['p1', 'p2'] } }, orderBy: { createdAt: 'desc' } });
+    expect(prisma.shipment.findMany.mock.calls[0][0]).toMatchObject({ where: { userId: { in: ['p1', 'p2'] } }, orderBy: { createdAt: 'desc' }, take: 200 });
   });
 
   describe('getDashboard', () => {
@@ -266,7 +266,21 @@ describe('BusinessService', () => {
     prisma.userProfile.findMany.mockResolvedValue([{ id: 'p1' }]);
     prisma.shipment.findMany.mockResolvedValue([{ id: 's1', status: 'ACCEPTED', otpPickup: '123456', otpDelivery: '654321', otpFailedAttempts: 1 }]);
     const rows: any[] = await service.getOrgShipments('o1', 'a1');
-    expect(rows).toEqual([{ id: 's1', status: 'ACCEPTED' }]);
+    expect(JSON.stringify(rows)).not.toMatch(/123456|654321|otp/i);
+    expect(rows[0]).toMatchObject({ id: 's1', status: 'ACCEPTED', driverName: null, fare: null, cargo: null });
+  });
+
+  it('getOrgShipments shapes fare, cargo and the driver name only, and selects no contact details', async () => {
+    prisma.organizationMembership.findMany.mockResolvedValue([{ accountId: 'a1' }]);
+    prisma.userProfile.findMany.mockResolvedValue([{ id: 'p1' }]);
+    prisma.shipment.findMany.mockResolvedValue([{
+      id: 's2', status: 'DELIVERED', pickupAddress: 'A', quote: { amount: 900, currency: 'PKR' }, payment: null,
+      driver: { account: { firstName: 'Rashid', lastName: 'Khan' } }, cargoProfile: { cargoType: 'GENERAL', weight: 500 },
+    }]);
+    const rows: any[] = await service.getOrgShipments('o1', 'a1');
+    expect(rows[0]).toMatchObject({ driverName: 'Rashid Khan', fare: { amountMinor: 900, currency: 'PKR' }, cargo: { type: 'GENERAL', weightKg: 500 } });
+    const include = prisma.shipment.findMany.mock.calls.at(-1)![0].include;
+    expect(JSON.stringify(include)).not.toMatch(/mobile|phone|email/i);
   });
 
   describe('uploadShipmentsCsv — row mapping and reporting', () => {

@@ -30,6 +30,7 @@ import {
   ApiDriverOpenOffer,
   ApiChatMessage,
   ApiVerificationDocument,
+  ApiDashboardShipment,
   ApiVehicleCategory,
   ApiParsedBooking,
   CreateShipmentInput,
@@ -470,8 +471,8 @@ export class LoadifyApiClient {
     return res.data;
   }
 
-  async getBusinessShipments(orgId: string): Promise<any[]> {
-    const res = await this.client.get(`/v1/business/${orgId}/shipments`);
+  async getBusinessShipments(orgId: string): Promise<ApiDashboardShipment[]> {
+    const res = await this.client.get<ApiDashboardShipment[]>(`/v1/business/${orgId}/shipments`);
     return res.data;
   }
 
