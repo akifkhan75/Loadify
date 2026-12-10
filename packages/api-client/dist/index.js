@@ -108,6 +108,20 @@ export class LoadifyApiClient {
         const res = await this.client.post('/v1/shipments', payload);
         return res.data;
     }
+    /** The caller's own shipments, newest first. */
+    async getMyShipments() {
+        const res = await this.client.get('/v1/shipments');
+        return res.data;
+    }
+    async getMyShipment(shipmentId) {
+        const res = await this.client.get(`/v1/shipments/${shipmentId}`);
+        return res.data;
+    }
+    /** Driver offers on the caller's shipment (owner only). */
+    async getShipmentOffers(shipmentId) {
+        const res = await this.client.get(`/v1/shipments/${shipmentId}/offers`);
+        return res.data;
+    }
     /** Owner-only: the pickup/delivery codes the customer gives to the driver in person. */
     async getHandoverCodes(shipmentId) {
         const res = await this.client.get(`/v1/shipments/${shipmentId}/handover-codes`);
@@ -132,14 +146,31 @@ export class LoadifyApiClient {
         const res = await this.client.get('/v1/offers/driver');
         return res.data;
     }
-    async driverCounterOffer(offerId, amount, terms) {
-        const res = await this.client.post(`/v1/offers/${offerId}/driver-counter`, { amount, terms });
+    /** Offers this driver can still act on (pending or countered, not expired). */
+    async getDriverOpenOffers() {
+        const res = await this.client.get('/v1/driver/offers');
         return res.data;
     }
+    /** The driver's assigned shipments: active ones plus the most recent finished ones. */
+    async getDriverJobs() {
+        const res = await this.client.get('/v1/driver/jobs');
+        return res.data;
+    }
+    async getDriverDashboard() {
+        const res = await this.client.get('/v1/driver/dashboard');
+        return res.data;
+    }
+    /** `amount` is integer minor units. `proposedSchedule` is an ISO-8601 instant. */
+    async driverCounterOffer(offerId, amount, terms, proposedSchedule) {
+        const res = await this.client.post(`/v1/offers/${offerId}/driver-counter`, { amount, terms, proposedSchedule });
+        return res.data;
+    }
+    /** Resolves with the assigned shipment (never including handover codes). */
     async driverAcceptOffer(offerId) {
         const res = await this.client.post(`/v1/offers/${offerId}/driver-accept`);
         return res.data;
     }
+    /** Resolves with the assigned shipment; read the codes via getHandoverCodes. */
     async userAcceptOffer(offerId) {
         const res = await this.client.post(`/v1/offers/${offerId}/user-accept`);
         return res.data;
@@ -258,180 +289,15 @@ export class LoadifyApiClient {
         return res.data;
     }
     // ==========================================
-    // Backward-Compatible Helpers for Existing App
+    // Chat API (participants of the shipment only)
     // ==========================================
-    async parseRideRequestWithAI(prompt, language) {
-        try {
-            const parsed = await this.parseBookingPrompt(prompt);
-            return {
-                pickup: parsed?.pickupAddress || parsed?.pickup || 'Lahore Gulberg',
-                dropoff: parsed?.dropoffAddress || parsed?.dropoff || 'Lahore DHA Phase 5',
-                vehicleType: parsed?.vehicleType || 'mini-truck',
-            };
-        }
-        catch {
-            return {
-                pickup: 'Lahore Gulberg',
-                dropoff: 'Lahore DHA Phase 5',
-                vehicleType: 'mini-truck',
-            };
-        }
+    async getChatMessages(chatId) {
+        const res = await this.client.get(`/v1/chat/${chatId}`);
+        return res.data;
     }
-    async findDrivers(vehicleId, schedule, serviceLevel, userId) {
-        // In our backend flow:
-        // Create shipment -> request quote -> confirm shipment -> wait for driver offers.
-        // If testing/standalone, returns mapped offers from backend
-        try {
-            const offers = await this.getDriverOffers();
-            if (offers && offers.length > 0) {
-                return offers.map((o) => ({
-                    id: o.driverId || o.id,
-                    name: o.driver?.account?.firstName
-                        ? `${o.driver.account.firstName} ${o.driver.account.lastName || ''}`.trim()
-                        : 'Verified Driver',
-                    photoUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
-                    rating: 4.9,
-                    vehicleName: vehicleId || 'Mini Truck',
-                    licensePlate: 'LHR-8821',
-                    distanceAway: 2.5,
-                    eta: 12,
-                    fare: o.amount ? Math.round(o.amount / 100) : 1500,
-                    chatId: `chat_${o.id}`,
-                    loadingTeam: { hasTeam: true, teamSize: 2 },
-                }));
-            }
-        }
-        catch (e) {
-            // Fallback
-        }
-        // Default verified preview driver
-        return [
-            {
-                id: 'driver-preview-1',
-                name: 'Muhammad Tariq',
-                photoUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
-                rating: 4.85,
-                vehicleName: vehicleId || 'Mini Truck',
-                licensePlate: 'LEA-4491',
-                distanceAway: 3.1,
-                eta: 10,
-                fare: 1800,
-                chatId: 'chat_preview_1',
-                loadingTeam: { hasTeam: true, teamSize: 2 },
-            },
-        ];
-    }
-    async confirmBooking(offer) {
-        return {
-            bookingId: `booking_${offer.id}_${Date.now()}`,
-            driver: {
-                ...offer,
-                mobile: '+923001234567',
-            },
-        };
-    }
-    async getDriverDashboard(driverId) {
-        try {
-            const offers = await this.getDriverOffers();
-            const mappedRequests = (offers || []).map((o, idx) => ({
-                id: idx + 1,
-                from: o.shipment?.pickupAddress || 'Lahore Gulberg III',
-                to: o.shipment?.dropoffAddress || 'Lahore Allama Iqbal Town',
-                fare: o.amount ? Math.round(o.amount / 100) : 2200,
-                vehicle: 'Mini Truck',
-                schedule: 'Immediate',
-                userId: o.shipment?.userId || 'user-1',
-                userName: 'Shipper',
-                userMobile: '+923009876543',
-                chatId: `chat_${o.id}`,
-                distanceKm: 28,
-                estimatedDuration: '~45 mins',
-                cargoDescription: 'Commercial Pallets',
-                weightKg: 1800,
-            }));
-            return {
-                isOnline: true,
-                requests: mappedRequests.length > 0 ? mappedRequests : [
-                    {
-                        id: 1,
-                        from: 'Gulberg III, Lahore',
-                        to: 'DHA Phase 6, Lahore',
-                        fare: 2500,
-                        vehicle: 'Mini Truck (Suzuki Ravi)',
-                        schedule: 'Immediate',
-                        userId: 'cust-1',
-                        userName: 'Kamran Ali',
-                        userMobile: '+923005551234',
-                        chatId: 'chat_job_1',
-                        distanceKm: 18,
-                        estimatedDuration: '~35 mins',
-                        cargoDescription: 'Packaging Boxes & Cartons',
-                        weightKg: 950,
-                    },
-                    {
-                        id: 2,
-                        from: 'Port Qasim, Karachi',
-                        to: 'SITE Area, Karachi',
-                        fare: 14500,
-                        vehicle: 'Mazda Titan (7T)',
-                        schedule: 'Scheduled (11:00 AM)',
-                        userId: 'cust-2',
-                        userName: 'Tariq Logistics',
-                        userMobile: '+923334445566',
-                        chatId: 'chat_job_2',
-                        distanceKm: 46,
-                        estimatedDuration: '~1 hr 25 mins',
-                        cargoDescription: 'Textile Fabric Rolls',
-                        weightKg: 5200,
-                    },
-                ],
-            };
-        }
-        catch {
-            return {
-                isOnline: true,
-                requests: [
-                    {
-                        id: 1,
-                        from: 'Gulberg III, Lahore',
-                        to: 'DHA Phase 6, Lahore',
-                        fare: 2500,
-                        vehicle: 'Mini Truck (Suzuki Ravi)',
-                        schedule: 'Immediate',
-                        userId: 'cust-1',
-                        userName: 'Kamran Ali',
-                        userMobile: '+923005551234',
-                        chatId: 'chat_job_1',
-                        distanceKm: 18,
-                        estimatedDuration: '~35 mins',
-                        cargoDescription: 'Packaging Boxes & Cartons',
-                        weightKg: 950,
-                    },
-                ],
-            };
-        }
-    }
-    async respondToRideRequest(requestId, response, newTime) {
-        return { success: true };
-    }
-    // Chat
-    async getChatHistory(chatId) {
-        return [
-            {
-                id: 'msg-1',
-                senderId: 'driver',
-                text: 'Assalam o Alaikum, I am at the pickup gate.',
-                timestamp: Date.now() - 60000,
-            },
-        ];
-    }
-    async sendMessage(chatId, senderId, text) {
-        return {
-            id: `msg-${Date.now()}`,
-            senderId,
-            text,
-            timestamp: Date.now(),
-        };
+    async sendChatMessage(chatId, text) {
+        const res = await this.client.post(`/v1/chat/${chatId}/message`, { text });
+        return res.data;
     }
 }
 export const createApiClient = (baseURL) => new LoadifyApiClient(baseURL);

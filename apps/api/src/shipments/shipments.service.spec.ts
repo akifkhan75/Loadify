@@ -245,7 +245,7 @@ describe('ShipmentsService', () => {
   describe('confirmShipment', () => {
     it('should confirm shipment and broadcast offers to online drivers', async () => {
       prisma.userProfile.findUnique.mockResolvedValue(mockUserProfile);
-      prisma.shipment.findUnique.mockResolvedValue({ id: 'ship-1', userId: 'up-1' });
+      prisma.shipment.findUnique.mockResolvedValue({ id: 'ship-1', userId: 'up-1', status: ShipmentStatus.PENDING, driverId: null, cargoProfile: { weight: 1200 } });
       pricingService.validateQuote.mockResolvedValue(true);
       prisma.shipment.update.mockResolvedValue({
         id: 'ship-1',
@@ -256,6 +256,7 @@ describe('ShipmentsService', () => {
       ]);
       prisma.vehicle.findFirst.mockResolvedValue({ id: 'veh-1' });
       prisma.offer.create.mockResolvedValue({});
+      prisma.offer.findMany = vi.fn().mockResolvedValue([]);
 
       await service.confirmShipment('acc-user-1', 'ship-1');
 
@@ -273,7 +274,7 @@ describe('ShipmentsService', () => {
 
     it('should reject confirmation if quote is expired', async () => {
       prisma.userProfile.findUnique.mockResolvedValue(mockUserProfile);
-      prisma.shipment.findUnique.mockResolvedValue({ id: 'ship-1', userId: 'up-1' });
+      prisma.shipment.findUnique.mockResolvedValue({ id: 'ship-1', userId: 'up-1', status: ShipmentStatus.PENDING, driverId: null });
       pricingService.validateQuote.mockResolvedValue(false);
 
       await expect(
@@ -290,9 +291,74 @@ describe('ShipmentsService', () => {
       ).rejects.toThrow(ForbiddenException);
     });
 
+    it.each([
+      ['already assigned', { status: ShipmentStatus.ACCEPTED, driverId: 'dp-1' }],
+      ['in transit', { status: ShipmentStatus.IN_TRANSIT, driverId: 'dp-1' }],
+      ['delivered', { status: ShipmentStatus.DELIVERED, driverId: 'dp-1' }],
+      ['cancelled', { status: ShipmentStatus.CANCELLED, driverId: null }],
+    ])('refuses to confirm (and broadcast) a shipment that is %s', async (_n, over) => {
+      prisma.userProfile.findUnique.mockResolvedValue(mockUserProfile);
+      prisma.shipment.findUnique.mockResolvedValue({ id: 'ship-1', userId: 'up-1', ...over });
+      pricingService.validateQuote.mockResolvedValue(true);
+      await expect(service.confirmShipment('acc-user-1', 'ship-1')).rejects.toThrow('already assigned or finished');
+      expect(prisma.offer.create).not.toHaveBeenCalled();
+    });
+
+    describe('broadcast rules', () => {
+      beforeEach(() => {
+        prisma.userProfile.findUnique.mockResolvedValue(mockUserProfile);
+        prisma.shipment.findUnique.mockResolvedValue({ id: 'ship-1', userId: 'up-1', status: ShipmentStatus.PENDING, driverId: null, cargoProfile: { weight: 1200 } });
+        pricingService.validateQuote.mockResolvedValue(true);
+        prisma.shipment.update.mockResolvedValue({ id: 'ship-1', quote: { amount: 500000, currency: 'PKR' } });
+        prisma.driverProfile.findMany.mockResolvedValue([{ id: 'dp-1', accountId: 'a1' }, { id: 'dp-2', accountId: 'a2' }]);
+        prisma.vehicle.findFirst.mockResolvedValue({ id: 'veh-1' });
+        prisma.offer.create.mockResolvedValue({});
+        prisma.offer.findMany = vi.fn().mockResolvedValue([]);
+      });
+
+      it('is idempotent: drivers who already have an offer are not offered again (retry after a lost response)', async () => {
+        prisma.offer.findMany.mockResolvedValue([{ driverId: 'dp-1' }]);
+        await service.confirmShipment('acc-user-1', 'ship-1');
+        expect(prisma.offer.create).toHaveBeenCalledTimes(1);
+        expect(prisma.offer.create.mock.calls[0][0].data.driverId).toBe('dp-2');
+        prisma.offer.create.mockClear();
+        prisma.offer.findMany.mockResolvedValue([{ driverId: 'dp-1' }, { driverId: 'dp-2' }]);
+        await service.confirmShipment('acc-user-1', 'ship-1');
+        expect(prisma.offer.create).not.toHaveBeenCalled();
+      });
+
+      it('treats a duplicate-offer constraint error as "already offered" but rethrows anything else', async () => {
+        prisma.offer.create.mockRejectedValueOnce({ code: 'P2002' });
+        await expect(service.confirmShipment('acc-user-1', 'ship-1')).resolves.toBeDefined();
+        expect(prisma.offer.create).toHaveBeenCalledTimes(2); // dp-1 raced, dp-2 still offered
+        prisma.offer.create.mockReset();
+        prisma.offer.create.mockRejectedValueOnce(new Error('database down'));
+        await expect(service.confirmShipment('acc-user-1', 'ship-1')).rejects.toThrow('database down');
+      });
+
+      it('only matches approved vehicles whose category can carry the cargo', async () => {
+        await service.confirmShipment('acc-user-1', 'ship-1');
+        const where = prisma.vehicle.findFirst.mock.calls[0][0].where;
+        expect(where).toEqual({ ownerId: 'a1', status: 'APPROVED', category: { maxPayloadCapacity: { gte: 1200 } } });
+      });
+
+      it('does not filter by capacity when the shipment has no cargo profile', async () => {
+        prisma.shipment.findUnique.mockResolvedValue({ id: 'ship-1', userId: 'up-1', status: ShipmentStatus.PENDING, driverId: null, cargoProfile: null });
+        await service.confirmShipment('acc-user-1', 'ship-1');
+        expect(prisma.vehicle.findFirst.mock.calls[0][0].where).toEqual({ ownerId: 'a1', status: 'APPROVED' });
+      });
+
+      it('skips drivers whose vehicle is not approved or too small (no matching vehicle)', async () => {
+        prisma.vehicle.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'veh-2' });
+        await service.confirmShipment('acc-user-1', 'ship-1');
+        expect(prisma.offer.create).toHaveBeenCalledTimes(1);
+        expect(prisma.offer.create.mock.calls[0][0].data).toMatchObject({ driverId: 'dp-2', vehicleId: 'veh-2' });
+      });
+    });
+
     it('should skip drivers without vehicles', async () => {
       prisma.userProfile.findUnique.mockResolvedValue(mockUserProfile);
-      prisma.shipment.findUnique.mockResolvedValue({ id: 'ship-1', userId: 'up-1' });
+      prisma.shipment.findUnique.mockResolvedValue({ id: 'ship-1', userId: 'up-1', status: ShipmentStatus.PENDING, driverId: null, cargoProfile: { weight: 1200 } });
       pricingService.validateQuote.mockResolvedValue(true);
       prisma.shipment.update.mockResolvedValue({
         id: 'ship-1',
@@ -302,6 +368,7 @@ describe('ShipmentsService', () => {
         { id: 'dp-noveh', accountId: 'acc-noveh' },
       ]);
       prisma.vehicle.findFirst.mockResolvedValue(null); // No vehicle
+      prisma.offer.findMany = vi.fn().mockResolvedValue([]);
 
       await service.confirmShipment('acc-user-1', 'ship-1');
 

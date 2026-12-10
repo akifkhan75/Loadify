@@ -262,6 +262,103 @@ export interface ApiRecurringTemplate {
     createdAt: string;
 }
 
+export interface Money {
+    amountMinor: number;
+    currency: string;
+}
+
+export interface ApiCustomerShipment {
+    id: string;
+    status: string;
+    createdAt: string;
+    updatedAt: string;
+    pickupAddress: string | null;
+    dropoffAddress: string | null;
+    pickupLat: number | null;
+    pickupLng: number | null;
+    dropoffLat: number | null;
+    dropoffLng: number | null;
+    pickupTime: string | null;
+    driver: { accountId: string; name: string | null } | null;
+    chatId: string | null;
+    fare: Money | null;
+    quote: (Money & { expiresAt: string }) | null;
+    payment: { method: string; status: string } | null;
+    cargo: { type: string; weightKg: number; description: string | null } | null;
+}
+
+export interface ApiShipmentOffer {
+    id: string;
+    status: string;
+    createdAt: string;
+    driverName: string | null;
+    vehicle: { make: string; model: string; year: number; category: string | null } | null;
+    terms: {
+        amountMinor: number;
+        currency: string;
+        note: string | null;
+        proposedBy: string;
+        proposedSchedule: string | null;
+        expiresAt: string;
+        expired: boolean;
+    } | null;
+}
+
+export interface ApiDriverJob {
+    id: string;
+    status: string;
+    updatedAt: string;
+    pickupAddress: string | null;
+    dropoffAddress: string | null;
+    pickupLat: number | null;
+    pickupLng: number | null;
+    dropoffLat: number | null;
+    dropoffLng: number | null;
+    pickupTime: string | null;
+    customerFirstName: string | null;
+    chatId: string | null;
+    fare: Money | null;
+    payment: { method: string; status: string } | null;
+    cargo: { type: string; weightKg: number; description: string | null } | null;
+    pickupProofSubmitted: boolean;
+    deliveryProofSubmitted: boolean;
+}
+
+export interface ApiDriverOpenOffer {
+    id: string;
+    status: string;
+    createdAt: string;
+    pickupAddress: string | null;
+    dropoffAddress: string | null;
+    pickupLat: number | null;
+    pickupLng: number | null;
+    dropoffLat: number | null;
+    dropoffLng: number | null;
+    pickupTime: string | null;
+    cargo: { type: string; weightKg: number } | null;
+    terms: { amountMinor: number; currency: string; proposedBy: string; proposedSchedule: string | null; expiresAt: string } | null;
+}
+
+export interface ApiChatMessage {
+    id: string;
+    chatId: string;
+    senderId: string;
+    text: string;
+    createdAt: string;
+}
+
+export interface CreateShipmentInput {
+    pickupAddress?: string;
+    dropoffAddress?: string;
+    pickupLat: number;
+    pickupLng: number;
+    dropoffLat: number;
+    dropoffLng: number;
+    /** ISO-8601 instant (UTC). Omit for "now". */
+    pickupTime?: string;
+    cargo?: { weight: number; cargoType?: 'GENERAL' | 'FRAGILE' | 'HAZARDOUS' | 'TEMPERATURE_CONTROLLED'; description?: string };
+}
+
 export interface ApiHandoverCodes {
     /** Null once the pickup proof is submitted, outside the active window, or for legacy shipments. */
     pickupCode: string | null;

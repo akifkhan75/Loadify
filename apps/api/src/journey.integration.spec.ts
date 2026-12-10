@@ -127,7 +127,8 @@ describe.skipIf(!url)('customer & driver journey reads (real PostgreSQL)', () =>
     const s = await newShipment();
     const live = await prisma.offer.create({ data: { shipmentId: s.id, driverId: ids.dpA, vehicleId: ids.vehicle } });
     await prisma.offerVersion.create({ data: { offerId: live.id, amount: 700000, currency: 'PKR', proposedBy: 'USER', expiresAt: new Date(Date.now() + 600_000) } });
-    const stale = await prisma.offer.create({ data: { shipmentId: s.id, driverId: ids.dpA, vehicleId: ids.vehicle } });
+    const other = await newShipment();
+    const stale = await prisma.offer.create({ data: { shipmentId: other.id, driverId: ids.dpA, vehicleId: ids.vehicle } });
     await prisma.offerVersion.create({ data: { offerId: stale.id, amount: 700000, currency: 'PKR', proposedBy: 'USER', expiresAt: new Date(Date.now() - 1000) } });
 
     const open: any[] = await drivers.listOpenOffers(ids.driverA);
@@ -205,6 +206,57 @@ describe.skipIf(!url)('customer & driver journey reads (real PostgreSQL)', () =>
       await prisma.offerVersion.create({ data: { offerId: o.id, amount: 1, currency: 'PKR', proposedBy: 'USER', expiresAt: new Date(Date.now() - 1000) } });
       await expect(offersSvc.driverAcceptOffer(ids.driverA, o.id)).rejects.toThrow(/expired/);
       expect((await prisma.shipment.findUniqueOrThrow({ where: { id: s.id } })).status).toBe('PENDING');
+    });
+  });
+
+  describe('confirming a shipment (broadcast rules, on a real database)', () => {
+    const confirming = () => new ShipmentsService(prisma as any, { validateQuote: async () => true } as any);
+
+    async function quoted(weight: number) {
+      const s = await newShipment({ cargoProfile: { create: { weight, cargoType: 'GENERAL' } } });
+      await prisma.priceQuote.create({ data: { shipmentId: s.id, amount: 900000, currency: 'PKR', components: {}, expiresAt: new Date(Date.now() + 3600_000) } });
+      return s;
+    }
+    const offersFor = (shipmentId: string) => prisma.offer.findMany({ where: { shipmentId }, orderBy: { createdAt: 'asc' } });
+
+    it('offers only to online, approved drivers whose vehicle is approved and big enough, exactly once even if confirm is retried', async () => {
+      await prisma.driverProfile.update({ where: { id: ids.dpA }, data: { verificationStatus: 'APPROVED', isOnline: true } });
+      const light = await quoted(2400);
+
+      // vehicle not approved yet -> nobody to offer to
+      await confirming().confirmShipment(ids.customer, light.id);
+      expect(await offersFor(light.id)).toHaveLength(0);
+
+      // approve the vehicle -> one offer; a retry must not create another
+      await prisma.vehicle.update({ where: { id: ids.vehicle }, data: { status: 'APPROVED' } });
+      await confirming().confirmShipment(ids.customer, light.id);
+      await confirming().confirmShipment(ids.customer, light.id);
+      const offers = await offersFor(light.id);
+      expect(offers).toHaveLength(1);
+      expect(offers[0]).toMatchObject({ driverId: ids.dpA, vehicleId: ids.vehicle, status: 'PENDING' });
+      expect(await prisma.offerVersion.count({ where: { offerId: offers[0].id } })).toBe(1);
+
+      // cargo heavier than the vehicle category's max payload -> no offer
+      const heavy = await quoted(6000);
+      await confirming().confirmShipment(ids.customer, heavy.id);
+      expect(await offersFor(heavy.id)).toHaveLength(0);
+    });
+
+    it('survives concurrent confirms: exactly one offer per driver, never a duplicate', async () => {
+      const s = await quoted(1000);
+      await Promise.allSettled([confirming().confirmShipment(ids.customer, s.id), confirming().confirmShipment(ids.customer, s.id)]);
+      const rows = await offersFor(s.id);
+      // The unique (shipment, driver) constraint makes the race harmless: exactly one offer per driver.
+      expect(rows).toHaveLength(1);
+      expect(rows[0].driverId).toBe(ids.dpA);
+      expect(await prisma.offerVersion.count({ where: { offerId: rows[0].id } })).toBe(1);
+    });
+
+    it('refuses to confirm a shipment that already has a driver', async () => {
+      const s = await quoted(1000);
+      await prisma.shipment.update({ where: { id: s.id }, data: { status: 'ACCEPTED', driverId: ids.dpA } });
+      await expect(confirming().confirmShipment(ids.customer, s.id)).rejects.toThrow(/already assigned or finished/);
+      expect(await offersFor(s.id)).toHaveLength(0);
     });
   });
 });

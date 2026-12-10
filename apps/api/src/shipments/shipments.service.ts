@@ -1,7 +1,7 @@
 import { Injectable, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PricingService } from '../pricing/pricing.service.js';
-import { OfferStatus, ShipmentStatus } from '@prisma/client';
+import { OfferStatus, ShipmentStatus, VehicleStatus } from '@prisma/client';
 import { LIVE_TRACKING_STATUSES } from '../tracking/tracking.service.js';
 import { issueHandoverCodes } from '../common/security/shipment-secrets.js';
 
@@ -182,12 +182,22 @@ export class ShipmentsService {
     return this.pricingService.generateQuote(shipmentId);
   }
 
+  /**
+   * Broadcasts the quoted shipment to matching drivers. Safe to retry after a lost response: a driver who
+   * already has an offer on this shipment is never offered again, and only unassigned shipments qualify.
+   */
   async confirmShipment(userId: string, shipmentId: string) {
     const userProfile = await this.prisma.userProfile.findUnique({ where: { accountId: userId } });
-    const shipment = await this.prisma.shipment.findUnique({ where: { id: shipmentId } });
+    const shipment = await this.prisma.shipment.findUnique({
+      where: { id: shipmentId },
+      include: { cargoProfile: { select: { weight: true } } },
+    });
 
     if (!shipment) throw new NotFoundException();
     if (shipment.userId !== userProfile?.id) throw new ForbiddenException();
+    if (shipment.status !== ShipmentStatus.PENDING || shipment.driverId) {
+      throw new BadRequestException('This shipment is already assigned or finished and cannot be confirmed again');
+    }
 
     const isQuoteValid = await this.pricingService.validateQuote(shipmentId);
     if (!isQuoteValid) {
@@ -210,10 +220,24 @@ export class ShipmentsService {
       where: { isOnline: true, verificationStatus: 'APPROVED' }
     });
 
+    const alreadyOffered = new Set(
+      (await this.prisma.offer.findMany({ where: { shipmentId }, select: { driverId: true } })).map((o) => o.driverId),
+    );
+    const cargoWeight = shipment.cargoProfile?.weight;
+
     for (const driver of drivers) {
-      const vehicle = await this.prisma.vehicle.findFirst({ where: { ownerId: driver.accountId } });
+      if (alreadyOffered.has(driver.id)) continue;
+      // Only approved vehicles that can carry the cargo are matched.
+      const vehicle = await this.prisma.vehicle.findFirst({
+        where: {
+          ownerId: driver.accountId,
+          status: VehicleStatus.APPROVED,
+          ...(cargoWeight ? { category: { maxPayloadCapacity: { gte: cargoWeight } } } : {}),
+        },
+      });
       if (vehicle) {
-        await this.prisma.offer.create({
+        try {
+          await this.prisma.offer.create({
           data: {
             shipmentId,
             driverId: driver.id,
@@ -228,7 +252,11 @@ export class ShipmentsService {
               }
             }
           }
-        });
+          });
+        } catch (err: any) {
+          // A concurrent confirm created this driver's offer first (unique per shipment+driver): nothing to do.
+          if (err?.code !== 'P2002') throw err;
+        }
       }
     }
 

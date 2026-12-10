@@ -1,4 +1,4 @@
-import { BookingSchedule, AvailableDriver, RideInfoFromAI, Language, ChatMessage, ServiceLevel, RideRequest, AuthResponse, AuthUser, ApiShipment, ApiQuote, ApiOffer, ApiTrackingLocation, ApiOrganization, ApiDashboard, ApiHandoverCodes, ApiOrganizationDetail, ApiRecurringTemplate, ApiImportBatch, ApiImportResult, ImportShipmentRow } from '@loadify/types';
+import { AuthResponse, AuthUser, ApiShipment, ApiQuote, ApiOffer, ApiTrackingLocation, ApiOrganization, ApiDashboard, ApiHandoverCodes, ApiOrganizationDetail, ApiRecurringTemplate, ApiImportBatch, ApiImportResult, ImportShipmentRow, ApiCustomerShipment, ApiShipmentOffer, ApiDriverJob, ApiDriverOpenOffer, ApiChatMessage, CreateShipmentInput } from '@loadify/types';
 export declare class LoadifyApiClient {
     private client;
     private token;
@@ -31,42 +31,47 @@ export declare class LoadifyApiClient {
     refreshToken(refreshToken: string): Promise<{
         access_token: string;
     }>;
-    createShipment(payload: {
-        pickupAddress: string;
-        dropoffAddress: string;
-        pickupLat: number;
-        pickupLng: number;
-        dropoffLat: number;
-        dropoffLng: number;
-        scheduledPickupTime?: string;
-        vehicleTypeId?: string;
-        cargo?: any;
-    }): Promise<ApiShipment>;
+    createShipment(payload: CreateShipmentInput): Promise<ApiShipment>;
+    /** The caller's own shipments, newest first. */
+    getMyShipments(): Promise<ApiCustomerShipment[]>;
+    getMyShipment(shipmentId: string): Promise<ApiCustomerShipment>;
+    /** Driver offers on the caller's shipment (owner only). */
+    getShipmentOffers(shipmentId: string): Promise<ApiShipmentOffer[]>;
     /** Owner-only: the pickup/delivery codes the customer gives to the driver in person. */
     getHandoverCodes(shipmentId: string): Promise<ApiHandoverCodes>;
     requestQuote(shipmentId: string): Promise<ApiQuote>;
     confirmShipment(shipmentId: string): Promise<ApiShipment>;
     saveLocation(payload: {
-        address: string;
+        name: string;
         lat: number;
         lng: number;
-        label?: string;
+        address?: string;
     }): Promise<any>;
     getDriverOffers(): Promise<ApiOffer[]>;
-    driverCounterOffer(offerId: string, amount: number, terms?: string): Promise<{
-        message: string;
-        counterOffer: any;
+    /** Offers this driver can still act on (pending or countered, not expired). */
+    getDriverOpenOffers(): Promise<ApiDriverOpenOffer[]>;
+    /** The driver's assigned shipments: active ones plus the most recent finished ones. */
+    getDriverJobs(): Promise<{
+        active: ApiDriverJob[];
+        recent: ApiDriverJob[];
     }>;
+    getDriverDashboard(): Promise<{
+        isOnline: boolean;
+    }>;
+    /** `amount` is integer minor units. `proposedSchedule` is an ISO-8601 instant. */
+    driverCounterOffer(offerId: string, amount: number, terms?: string, proposedSchedule?: string): Promise<unknown>;
+    /** Resolves with the assigned shipment (never including handover codes). */
     driverAcceptOffer(offerId: string): Promise<{
-        message: string;
-        offer: any;
+        id: string;
+        status: string;
     }>;
+    /** Resolves with the assigned shipment; read the codes via getHandoverCodes. */
     userAcceptOffer(offerId: string): Promise<{
-        message: string;
-        booking: any;
+        id: string;
+        status: string;
     }>;
     transitionBooking(bookingId: string, status: string, reason?: string): Promise<{
-        message: string;
+        id: string;
         status: string;
     }>;
     getBookingEvents(bookingId: string): Promise<any[]>;
@@ -74,13 +79,15 @@ export declare class LoadifyApiClient {
     submitProofOfPickup(shipmentId: string, payload: {
         otpCode?: string;
         notes?: string;
+        photos?: string[];
     }): Promise<any>;
     submitProofOfDelivery(shipmentId: string, payload: {
         otpCode: string;
-        receiverName?: string;
+        notes?: string;
+        photos?: string[];
         signatureUrl?: string;
     }): Promise<any>;
-    createPaymentIntent(shipmentId: string, method: 'CASH' | 'ONLINE' | 'WALLET', amount: number): Promise<any>;
+    createPaymentIntent(shipmentId: string, method: 'CASH' | 'ONLINE', amount: number): Promise<any>;
     collectCash(shipmentId: string): Promise<any>;
     getLedgerBalance(): Promise<{
         balance: number;
@@ -111,23 +118,8 @@ export declare class LoadifyApiClient {
     createRecurringTemplate(orgId: string, cronExpression: string, payloadTemplate: any): Promise<any>;
     getRecurringTemplates(orgId: string): Promise<ApiRecurringTemplate[]>;
     getBusinessShipments(orgId: string): Promise<any[]>;
-    parseRideRequestWithAI(prompt: string, language?: Language): Promise<RideInfoFromAI>;
-    findDrivers(vehicleId: string, schedule: BookingSchedule, serviceLevel: ServiceLevel, userId: string): Promise<AvailableDriver[]>;
-    confirmBooking(offer: AvailableDriver): Promise<{
-        bookingId: string;
-        driver: AvailableDriver & {
-            mobile: string;
-        };
-    }>;
-    getDriverDashboard(driverId: string): Promise<{
-        isOnline: boolean;
-        requests: RideRequest[];
-    }>;
-    respondToRideRequest(requestId: number, response: 'accepted' | 'rejected' | 'offer_sent', newTime?: string): Promise<{
-        success: boolean;
-    }>;
-    getChatHistory(chatId: string): Promise<ChatMessage[]>;
-    sendMessage(chatId: string, senderId: string, text: string): Promise<ChatMessage>;
+    getChatMessages(chatId: string): Promise<ApiChatMessage[]>;
+    sendChatMessage(chatId: string, text: string): Promise<ApiChatMessage>;
 }
 export declare const createApiClient: (baseURL: string) => LoadifyApiClient;
 //# sourceMappingURL=index.d.ts.map
