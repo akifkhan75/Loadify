@@ -23,10 +23,22 @@ export class ShipmentsService {
       if (isNaN(pickupTime.getTime())) throw new BadRequestException('Invalid pickupTime format');
     }
 
+    let requestedCategoryId: string | null = null;
+    if (data.vehicleCategoryId) {
+      const category = await this.prisma.vehicleCategory.findUnique({ where: { id: data.vehicleCategoryId } });
+      if (!category || !category.isActive) throw new BadRequestException('That vehicle type is not available');
+      const weight = data.cargo?.weight;
+      if (weight && weight > category.maxPayloadCapacity) {
+        throw new BadRequestException(`${category.name} cannot carry ${weight} kg; choose a larger vehicle type`);
+      }
+      requestedCategoryId = category.id;
+    }
+
     return this.prisma.$transaction(async (tx) => {
       const shipment = await tx.shipment.create({
         data: {
           userId: userProfile.id,
+          requestedCategoryId,
           pickupAddress: data.pickupAddress?.trim() || null,
           dropoffAddress: data.dropoffAddress?.trim() || null,
           pickupLat: data.pickupLat,
@@ -172,6 +184,16 @@ export class ShipmentsService {
     });
   }
 
+  /** Vehicle types a customer can choose from. */
+  async listVehicleCategories() {
+    const categories = await this.prisma.vehicleCategory.findMany({
+      where: { isActive: true },
+      orderBy: { maxPayloadCapacity: 'asc' },
+      select: { id: true, name: true, minPayloadCapacity: true, maxPayloadCapacity: true },
+    });
+    return categories;
+  }
+
   async requestQuote(userId: string, shipmentId: string) {
     const userProfile = await this.prisma.userProfile.findUnique({ where: { accountId: userId } });
     const shipment = await this.prisma.shipment.findUnique({ where: { id: shipmentId } });
@@ -232,7 +254,11 @@ export class ShipmentsService {
         where: {
           ownerId: driver.accountId,
           status: VehicleStatus.APPROVED,
-          ...(cargoWeight ? { category: { maxPayloadCapacity: { gte: cargoWeight } } } : {}),
+          ...(shipment.requestedCategoryId
+            ? { categoryId: shipment.requestedCategoryId }
+            : cargoWeight
+              ? { category: { maxPayloadCapacity: { gte: cargoWeight } } }
+              : {}),
         },
       });
       if (vehicle) {

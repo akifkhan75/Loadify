@@ -150,6 +150,13 @@ describe('HTTP integration (real pipeline, mocked Prisma)', () => {
       }
     });
 
+    it('serves the vehicle type list (not mistaken for a shipment id) to signed-in users only', async () => {
+      await request(http).get('/api/v1/shipments/vehicle-categories').expect(401);
+      prisma.vehicleCategory.findMany.mockResolvedValue([{ id: 'c1', name: 'Shehzore', minPayloadCapacity: 1, maxPayloadCapacity: 3000 }]);
+      const res = await request(http).get('/api/v1/shipments/vehicle-categories').set('Authorization', `Bearer ${token()}`).expect(200);
+      expect(res.body).toEqual([{ id: 'c1', name: 'Shehzore', minPayloadCapacity: 1, maxPayloadCapacity: 3000 }]);
+    });
+
     it('validates bodies before they reach the service (400 with details, nothing persisted)', async () => {
       const res = await request(http)
         .post('/api/v1/shipments')

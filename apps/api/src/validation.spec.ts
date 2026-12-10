@@ -156,6 +156,12 @@ describe('storage verify query', () => {
 describe('CreateShipmentDto', () => {
   const valid = { pickupLat: 31.5, pickupLng: 74.3, dropoffLat: 24.8, dropoffLng: 67 };
 
+  it('vehicleCategoryId must be a UUID when given', async () => {
+    await ok(CreateShipmentDto, { ...valid, vehicleCategoryId: '3f2b1c9e-8d4a-4f6b-9c1e-2a7d5e8f0b13' });
+    await bad(CreateShipmentDto, { ...valid, vehicleCategoryId: 'truck' });
+    await bad(CreateShipmentDto, { ...valid, vehicleCategoryId: 5 });
+  });
+
   it('accepts a minimal and a full shipment', async () => {
     await ok(CreateShipmentDto, valid);
     await ok(CreateShipmentDto, { ...valid, scheduledPickupTime: '2030-01-01T10:00:00Z' });

@@ -29,6 +29,7 @@ describe('ShipmentsService', () => {
       savedLocation: { create: vi.fn() },
       driverProfile: { findMany: vi.fn() },
       vehicle: { findFirst: vi.fn() },
+      vehicleCategory: { findUnique: vi.fn(), findMany: vi.fn() },
       offer: { create: vi.fn() },
       $transaction: vi.fn((cb: (tx: any) => Promise<any>) => cb(txMock)),
     };
@@ -241,6 +242,61 @@ describe('ShipmentsService', () => {
   });
 
   // ─── confirmShipment ─────────────────────────────────────────
+
+  describe('vehicle type choice', () => {
+    const coords = { pickupLat: 24.86, pickupLng: 67.0, dropoffLat: 25.39, dropoffLng: 68.35 };
+    beforeEach(() => {
+      prisma.userProfile.findUnique.mockResolvedValue(mockUserProfile);
+      txMock.shipment.create.mockResolvedValue({ id: 'ship-1', status: ShipmentStatus.PENDING });
+    });
+
+    it('stores the requested category when it is active and can carry the cargo', async () => {
+      prisma.vehicleCategory.findUnique.mockResolvedValue({ id: 'cat-1', name: 'Shehzore', isActive: true, maxPayloadCapacity: 3000 });
+      await service.createShipment('acc-user-1', { ...coords, vehicleCategoryId: 'cat-1', cargo: { weight: 2000 } });
+      expect(txMock.shipment.create.mock.calls[0][0].data.requestedCategoryId).toBe('cat-1');
+    });
+
+    it('stores no category when none was chosen', async () => {
+      await service.createShipment('acc-user-1', coords);
+      expect(txMock.shipment.create.mock.calls[0][0].data.requestedCategoryId).toBeNull();
+      expect(prisma.vehicleCategory.findUnique).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['unknown', null],
+      ['inactive', { id: 'cat-1', name: 'Old', isActive: false, maxPayloadCapacity: 9000 }],
+    ])('refuses an %s category', async (_n, category) => {
+      prisma.vehicleCategory.findUnique.mockResolvedValue(category);
+      await expect(service.createShipment('acc-user-1', { ...coords, vehicleCategoryId: 'cat-1' })).rejects.toThrow('not available');
+      expect(txMock.shipment.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses a category too small for the cargo, naming it', async () => {
+      prisma.vehicleCategory.findUnique.mockResolvedValue({ id: 'cat-1', name: 'Suzuki Pickup', isActive: true, maxPayloadCapacity: 800 });
+      await expect(
+        service.createShipment('acc-user-1', { ...coords, vehicleCategoryId: 'cat-1', cargo: { weight: 1200 } }),
+      ).rejects.toThrow('Suzuki Pickup cannot carry 1200 kg');
+    });
+
+    it('matches only vehicles of the requested category when broadcasting', async () => {
+      prisma.shipment.findUnique.mockResolvedValue({ id: 'ship-1', userId: 'up-1', status: ShipmentStatus.PENDING, driverId: null, requestedCategoryId: 'cat-1', cargoProfile: { weight: 500 } });
+      pricingService.validateQuote.mockResolvedValue(true);
+      prisma.shipment.update.mockResolvedValue({ id: 'ship-1', quote: { amount: 1, currency: 'PKR' } });
+      prisma.driverProfile.findMany.mockResolvedValue([{ id: 'dp-1', accountId: 'acc-driver-1' }]);
+      prisma.offer.findMany = vi.fn().mockResolvedValue([]);
+      prisma.vehicle.findFirst.mockResolvedValue(null);
+      await service.confirmShipment('acc-user-1', 'ship-1');
+      expect(prisma.vehicle.findFirst.mock.calls[0][0].where).toMatchObject({ categoryId: 'cat-1', status: 'APPROVED' });
+      expect(prisma.vehicle.findFirst.mock.calls[0][0].where).not.toHaveProperty('category');
+      expect(prisma.offer.create).not.toHaveBeenCalled();
+    });
+
+    it('lists only active categories, smallest first', async () => {
+      prisma.vehicleCategory.findMany.mockResolvedValue([{ id: 'c' }]);
+      expect(await service.listVehicleCategories()).toEqual([{ id: 'c' }]);
+      expect(prisma.vehicleCategory.findMany.mock.calls[0][0]).toMatchObject({ where: { isActive: true }, orderBy: { maxPayloadCapacity: 'asc' } });
+    });
+  });
 
   describe('confirmShipment', () => {
     it('should confirm shipment and broadcast offers to online drivers', async () => {

@@ -33,6 +33,11 @@ export class ShipmentsController {
     return this.shipmentsService.confirmShipment(user.id, id);
   }
 
+  @Get('vehicle-categories')
+  async vehicleCategories() {
+    return this.shipmentsService.listVehicleCategories();
+  }
+
   @Get()
   async listMine(@CurrentUser() user: any) {
     return this.shipmentsService.listMyShipments(user.id);

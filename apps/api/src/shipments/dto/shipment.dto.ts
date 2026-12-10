@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsISO8601, IsNotEmpty, IsOptional, IsString, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsISO8601, IsNotEmpty, IsUUID, IsOptional, IsString, MaxLength, MinLength, ValidateNested } from 'class-validator';
 import { IsLat, IsLng } from '../../common/validation/coordinates.js';
 import { CargoProfileDto } from '../../cargo/dto/cargo.dto.js';
 
@@ -24,6 +24,9 @@ export class CreateShipmentDto {
   @IsOptional() @IsISO8601({ strict: true }) scheduledPickupTime?: string;
 
   @IsOptional() @ValidateNested() @Type(() => CargoProfileDto) cargo?: CargoProfileDto;
+
+  /** Preferred vehicle class (from GET /v1/shipments/vehicle-categories); the server checks it can carry the cargo. */
+  @IsOptional() @IsUUID() vehicleCategoryId?: string;
 
   @IsOptional()
   @IsArray()

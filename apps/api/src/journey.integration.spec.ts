@@ -252,6 +252,32 @@ describe.skipIf(!url)('customer & driver journey reads (real PostgreSQL)', () =>
       expect(await prisma.offerVersion.count({ where: { offerId: rows[0].id } })).toBe(1);
     });
 
+    it('honours the requested vehicle type: only drivers with that category get the offer, and creation validates it', async () => {
+      await prisma.driverProfile.update({ where: { id: ids.dpA }, data: { verificationStatus: 'APPROVED', isOnline: true } });
+      await prisma.vehicle.update({ where: { id: ids.vehicle }, data: { status: 'APPROVED' } });
+      const other = await prisma.vehicleCategory.create({ data: { name: `Other-${uniq()}`, minPayloadCapacity: 0, maxPayloadCapacity: 9000 } });
+      try {
+        const svc = confirming();
+        const wantsOther = await svc.createShipment(ids.customer, { pickupLat: 31.4, pickupLng: 74.2, dropoffLat: 24.9, dropoffLng: 67, cargo: { weight: 1000 }, vehicleCategoryId: other.id });
+        expect((await prisma.shipment.findUnique({ where: { id: wantsOther.id } }))!.requestedCategoryId).toBe(other.id);
+        await prisma.priceQuote.create({ data: { shipmentId: wantsOther.id, amount: 1, currency: 'PKR', components: {}, expiresAt: new Date(Date.now() + 3600_000) } });
+        await svc.confirmShipment(ids.customer, wantsOther.id);
+        expect(await offersFor(wantsOther.id)).toHaveLength(0); // driver A drives a different category
+
+        const wantsMine = await svc.createShipment(ids.customer, { pickupLat: 31.4, pickupLng: 74.2, dropoffLat: 24.9, dropoffLng: 67, cargo: { weight: 1000 }, vehicleCategoryId: ids.category });
+        await prisma.priceQuote.create({ data: { shipmentId: wantsMine.id, amount: 1, currency: 'PKR', components: {}, expiresAt: new Date(Date.now() + 3600_000) } });
+        await svc.confirmShipment(ids.customer, wantsMine.id);
+        expect(await offersFor(wantsMine.id)).toHaveLength(1);
+
+        await expect(
+          svc.createShipment(ids.customer, { pickupLat: 31.4, pickupLng: 74.2, dropoffLat: 24.9, dropoffLng: 67, cargo: { weight: 6000 }, vehicleCategoryId: ids.category }),
+        ).rejects.toThrow('cannot carry');
+      } finally {
+        await prisma.shipment.deleteMany({ where: { requestedCategoryId: other.id } });
+        await prisma.vehicleCategory.delete({ where: { id: other.id } });
+      }
+    });
+
     it('refuses to confirm a shipment that already has a driver', async () => {
       const s = await quoted(1000);
       await prisma.shipment.update({ where: { id: s.id }, data: { status: 'ACCEPTED', driverId: ids.dpA } });

@@ -168,6 +168,9 @@ model Shipment {
   user         UserProfile  @relation(fields: [userId], references: [id], onDelete: Cascade)
   vehicleId    String?
   serviceLevel ServiceLevel @default(STANDARD)
+  // The vehicle class the customer asked for; null means any approved vehicle that can carry the cargo.
+  requestedCategoryId String?
+  requestedCategory   VehicleCategory? @relation(fields: [requestedCategoryId], references: [id])
   pickupTime   DateTime?
   pickupAddress  String?
   dropoffAddress String?
@@ -345,6 +348,7 @@ model VehicleCategory {
   updatedAt          DateTime  @updatedAt
 
   vehicles           Vehicle[]
+  shipments          Shipment[]
 }
 
 model Vehicle {
